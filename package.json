@@ -1,0 +1,61 @@
+{
+  "name": "europack-newsletter-atelier",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lokales EUROPACK Newsletter Atelier für SuperMailer",
+  "author": "EUROPACK",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "src/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.mjs",
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "pack": "electron-builder --dir --publish never"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.europack.newsletteratelier",
+    "productName": "EUROPACK Newsletter Atelier",
+    "asar": true,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "ui/**/*",
+      "package.json",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "EUROPACK-Newsletter-Atelier-${version}-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": null
+  },
+  "overrides": {
+    "tar": "8.1.9",
+    "semver": "7.8.6",
+    "minimatch@>=7": "11.0.18",
+    "glob@>=10": "15.0.8"
+  }
+}
