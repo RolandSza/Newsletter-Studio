@@ -1406,15 +1406,19 @@ $("#bild-link").onkeydown = (e) => e.key === "Enter" && $("#bild-holen").click()
 function renderEinstellungen() {
   const e = KI.einstellungen();
   $("#gem-key").value = e.schluessel || "";
+  renderModellAuswahl();
+  $("#gem-status").innerHTML = e.schluessel
+    ? `<span class="ck ok">✓ KI-Hilfe ist eingerichtet – ${esc(KI.aktuellesModell(e))}, ${KI.aktuellerWeg(e) === "direkt" ? "direkte Verbindung" : "über Modul"}</span>`
+    : `<span class="ck warn">! Noch kein Schlüssel eingetragen</span>`;
+  $("#ki-schritte").classList.toggle("erledigt", !!e.schluessel);
+}
+function renderModellAuswahl() {
+  const e = KI.einstellungen();
   const liste = e.modelle || [];
   const emp = KI.empfohlen(liste);
   $("#gem-modell").innerHTML =
     `<option value="auto" ${!e.wahl || e.wahl === "auto" ? "selected" : ""}>Automatisch (empfohlen${emp ? ": " + esc(emp.name) : ""})</option>` +
     liste.map((m) => `<option value="${esc(m.id)}" ${m.id === e.wahl ? "selected" : ""}>${esc(m.name)}${/preview|exp/i.test(m.id) ? " – Vorschau, oft langsam" : ""}</option>`).join("");
-  $("#gem-status").innerHTML = e.schluessel
-    ? `<span class="ck ok">✓ KI-Hilfe ist eingerichtet – verwendet ${esc(KI.aktuellesModell(e))}</span>`
-    : `<span class="ck warn">! Noch kein Schlüssel eingetragen</span>`;
-  $("#ki-schritte").classList.toggle("erledigt", !!e.schluessel);
 }
 $("#gem-zeigen").onclick = () => {
   const i = $("#gem-key");
@@ -1431,7 +1435,8 @@ $("#gem-pruefen").onclick = async () => {
     const wahl = alt.wahl && modelle.some((m) => m.id === alt.wahl) ? alt.wahl : "auto";
     KI.speichereEinstellungen({ schluessel, wahl, modelle });
     renderEinstellungen();
-    toast("Schlüssel gespeichert – KI-Hilfe ist bereit");
+    toast("Schlüssel gespeichert – suche jetzt die schnellste Verbindung …");
+    $("#gem-test").click();
   } catch (err) {
     $("#gem-status").innerHTML = `<span class="ck err">✕ ${esc(err.message)}</span>`;
   }
@@ -1443,14 +1448,23 @@ $("#gem-modell").onchange = (ev) => {
 };
 $("#gem-test").onclick = async () => {
   if (!kiNoetig()) return;
-  const t0 = Date.now();
-  $("#gem-status").innerHTML = laedt("Kurzer Test mit Gemini …");
+  const btn = $("#gem-test");
+  btn.disabled = true;
+  const zeile = (x) => `<tr><td>${esc(x.modell)}</td><td>${x.weg === "direkt" ? "direkt" : "über Modul"}</td><td class="${x.ok ? "ok" : "nein"}">${x.ok ? `✓ ${x.sek.toFixed(1)} s` : `✕ ${esc(x.info)}`}</td></tr>`;
+  const tabelle = (l) => `<table class="diag"><tr><th>Modell</th><th>Weg</th><th>Ergebnis</th></tr>${l.map(zeile).join("")}</table>`;
+  $("#gem-status").innerHTML = laedt("Teste Modelle und Verbindungswege … (bis zu 1 Minute)");
   try {
-    await KI.betreffVorschlaege({ titel: "Test", bausteine: [{ typ: "einleitung", ueberschrift: "Verpackungen für Ostern", text: "Test" }] });
-    $("#gem-status").innerHTML = `<span class="ck ok">✓ Gemini antwortet in ${((Date.now() - t0) / 1000).toFixed(1)} Sekunden</span>`;
+    const { ergebnisse, beste } = await KI.diagnose((l) => ($("#gem-status").innerHTML = laedt("Teste … " + l.length + " erledigt") + tabelle(l)));
+    $("#gem-status").innerHTML =
+      tabelle(ergebnisse) +
+      (beste
+        ? `<p class="ck ok" style="display:inline-block;margin-top:8px">✓ Eingestellt: ${esc(beste.modell)}, ${beste.weg === "direkt" ? "direkte Verbindung" : "über Modul"} (${beste.sek.toFixed(1)} s)</p>`
+        : `<p class="fehler">Keine Kombination hat funktioniert. Bitte prüfen, ob aistudio.google.com im Browser funktioniert – sonst blockiert evtl. die Firmen-Firewall Google.</p>`);
+    renderModellAuswahl();
   } catch (err) {
     $("#gem-status").innerHTML = `<span class="ck err">✕ ${esc(err.message)}</span>`;
   }
+  btn.disabled = false;
 };
 $("#btn-intro").onclick = () => einfuehrung(true);
 $("#gem-loeschen").onclick = async () => {
@@ -1570,4 +1584,14 @@ function alles() {
 if (!inApp()) $("#bild-hinweis").hidden = false;
 alles();
 faelligHinweis();
+// Einmalig nach dem Update: im Hintergrund die schnellste Gemini-Verbindung suchen
+if (KI.istBereit() && !KI.einstellungen().diagnose) {
+  setTimeout(async () => {
+    try {
+      const { beste } = await KI.diagnose();
+      KI.speichereEinstellungen({ ...KI.einstellungen(), diagnose: Date.now() });
+      if (beste) toast(`KI optimiert: antwortet in ${beste.sek.toFixed(1)} s`);
+    } catch (e) {}
+  }, 3000);
+}
 setTimeout(() => einfuehrung(false), 400);

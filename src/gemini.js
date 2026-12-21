@@ -6,7 +6,7 @@ import { absaetze } from "./email.js";
 
 const KEY = "ep_gemini_v1";
 const BASE = "https://generativelanguage.googleapis.com/v1beta";
-const ZEITLIMIT = 45000;
+const ZEITLIMIT = 30000;
 
 export function einstellungen() {
   try {
@@ -20,8 +20,26 @@ export function speichereEinstellungen(e) {
 }
 export const istBereit = () => !!einstellungen().schluessel;
 
-// In der App über das HTTP-Plugin, im Browser normal
-const holen = (url, opt) => (window.__TAURI__?.http?.fetch ? window.__TAURI__.http.fetch(url, opt) : fetch(url, opt));
+// Verbindungsweg zu Google:
+//  "direkt" = normale Internetverbindung des Fensters (wie Edge/Safari) – Google erlaubt das ausdrücklich.
+//  "modul"  = Tauri-HTTP-Plugin (Umweg, nur als Ersatz).
+// Die App merkt sich den Weg, der zuletzt funktioniert hat.
+const hatModul = () => !!window.__TAURI__?.http?.fetch;
+const wegHolen = (weg, url, opt) => (weg === "modul" && hatModul() ? window.__TAURI__.http.fetch(url, opt) : fetch(url, opt));
+export const aktuellerWeg = (e = einstellungen()) => (e.weg === "modul" && hatModul() ? "modul" : "direkt");
+async function holen(url, opt) {
+  const weg = aktuellerWeg();
+  try {
+    return await wegHolen(weg, url, opt);
+  } catch (err) {
+    // Direkter Weg blockiert (z. B. Firewall)? Dann einmal den anderen Weg probieren.
+    if (opt?.signal?.aborted || !hatModul()) throw err;
+    const anders = weg === "direkt" ? "modul" : "direkt";
+    const r = await wegHolen(anders, url, opt);
+    speichereEinstellungen({ ...einstellungen(), weg: anders });
+    return r;
+  }
+}
 
 // ---------- Modelle ----------
 const istVorschau = (id) => /preview|exp|latest/i.test(id);
@@ -335,4 +353,59 @@ export function blogOhneKI(nl) {
     liste: termine ? (termine.zeilen || []).filter((z) => z.datum || z.text).map((z) => `${z.datum}: ${z.text}`) : [],
     meta_beschreibung: (abs[0] || "").slice(0, 155),
   };
+}
+
+// ---------- Diagnose ----------
+// Probiert mehrere Modelle über beide Wege und merkt sich die schnellste Kombination, die funktioniert.
+export async function diagnose(fortschritt) {
+  const e = einstellungen();
+  if (!e.schluessel) throw new Error("Bitte zuerst den Schlüssel eintragen.");
+  const liste = e.modelle || [];
+  const stabil = liste.filter((m) => !istVorschau(m.id));
+  const kandidaten = [];
+  const nimm = (re) => {
+    const m = stabil.find((x) => re.test(x.id) && !kandidaten.includes(x.id));
+    if (m) kandidaten.push(m.id);
+  };
+  nimm(/flash(?!.*lite)/i); // neuestes stabiles Flash
+  nimm(/2\.5-flash$/i); // bewährtes 2.5 Flash
+  nimm(/flash-lite/i); // Lite (am schnellsten)
+  if (!kandidaten.length) kandidaten.push("gemini-2.5-flash");
+  const wege = hatModul() ? ["direkt", "modul"] : ["direkt"];
+  const ergebnisse = [];
+  for (const modell of kandidaten) {
+    for (const weg of wege) {
+      const t0 = Date.now();
+      let ok = false, info = "";
+      try {
+        const v3 = versionsNr(modell) >= 3;
+        const denk = denkConfig(modell, "minimal");
+        const r = await mitZeitlimit(
+          (signal) =>
+            wegHolen(weg, `${BASE}/models/${encodeURIComponent(modell)}:generateContent`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-goog-api-key": e.schluessel },
+              body: JSON.stringify({
+                contents: [{ role: "user", parts: [{ text: "Antworte nur mit dem Wort: OK" }] }],
+                generationConfig: { maxOutputTokens: 50, ...(v3 ? {} : { temperature: 0 }), ...(denk ? { thinkingConfig: denk } : {}) },
+              }),
+              signal,
+            }),
+          20000
+        );
+        if (r.ok) ok = true;
+        else info = r.status === 429 ? "Kontingent erreicht" : r.status === 404 ? "Modell nicht verfügbar" : `Fehler ${r.status}`;
+      } catch (err) {
+        info = err.zeit ? "Zeitüberschreitung (über 20 s)" : "Keine Verbindung";
+      }
+      const sek = (Date.now() - t0) / 1000;
+      ergebnisse.push({ modell, weg, ok, sek, info });
+      fortschritt?.(ergebnisse);
+    }
+  }
+  // Qualität vor Tempo: volles Flash, solange es unter 8 s antwortet – sonst das schnellste
+  const ok = ergebnisse.filter((x) => x.ok).sort((a, b) => a.sek - b.sek);
+  const beste = ok.find((x) => !/lite/i.test(x.modell) && x.sek <= 8) || ok[0];
+  if (beste) speichereEinstellungen({ ...einstellungen(), wahl: beste.modell, weg: beste.weg });
+  return { ergebnisse, beste };
 }
