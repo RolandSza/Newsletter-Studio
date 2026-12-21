@@ -119,7 +119,7 @@ async function frage(prompt, { json = false, temperatur = 0.7, denken = "minimal
   if (!e.schluessel) throw new Error("Bitte zuerst unter Einstellungen den Gemini-Schlüssel eintragen.");
   const modell = aktuellesModell(e);
   const v3 = versionsNr(modell) >= 3;
-  let denk = denkConfig(modell, denken);
+  let denk = (e.ohneDenken || []).includes(modell) ? null : denkConfig(modell, denken);
   const body = () => ({
     systemInstruction: { parts: [{ text: STIL }] },
     contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -240,6 +240,7 @@ export async function textAusStichpunkten(nl, stichpunkte, laenge = "mittel", si
     `Schreibe für den Newsletter unten Dachzeile, Überschrift und Brieftext aus diesen Stichpunkten:
 ${stichpunkte}
 
+Wichtig: Schreibe nur, was in den Stichpunkten steht oder allgemein über Europack bekannt ist (siehe oben). Behaupte keine Abläufe, Ursachen, Folgen, Maßnahmen, Betroffenen, Daten oder Zusagen, die nicht genannt sind – setze dort [bitte ergänzen]. Wenige Stichpunkte = kurzer Text.
 Länge des Brieftexts: ${L}. Der Brieftext beginnt klein (er folgt auf die Anrede „Liebe Kundinnen und Kunden,“). Absätze mit Leerzeile trennen.
 Dachzeile: 2 bis 4 Wörter (z. B. „Ostern 2027“). Überschrift: höchstens 45 Zeichen.
 Antworte als JSON: {"dachzeile": "…", "ueberschrift": "…", "text": "…"}
@@ -368,7 +369,7 @@ export async function diagnose(fortschritt) {
     if (m) kandidaten.push(m.id);
   };
   nimm(/flash(?!.*lite)/i); // neuestes stabiles Flash
-  nimm(/2\.5-flash$/i); // bewährtes 2.5 Flash
+  nimm(/flash(?!.*lite)/i); // nächstälteres stabiles Flash (z. B. 3.5)
   nimm(/flash-lite/i); // Lite (am schnellsten)
   if (!kandidaten.length) kandidaten.push("gemini-2.5-flash");
   const wege = hatModul() ? ["direkt", "modul"] : ["direkt"];
@@ -379,8 +380,8 @@ export async function diagnose(fortschritt) {
       let ok = false, info = "";
       try {
         const v3 = versionsNr(modell) >= 3;
-        const denk = denkConfig(modell, "minimal");
-        const r = await mitZeitlimit(
+        let denk = denkConfig(modell, "minimal");
+        const anfrage = () => mitZeitlimit(
           (signal) =>
             wegHolen(weg, `${BASE}/models/${encodeURIComponent(modell)}:generateContent`, {
               method: "POST",
@@ -393,8 +394,15 @@ export async function diagnose(fortschritt) {
             }),
           20000
         );
-        if (r.ok) ok = true;
-        else info = r.status === 429 ? "Kontingent erreicht" : r.status === 404 ? "Modell nicht verfügbar" : `Fehler ${r.status}`;
+        let r = await anfrage();
+        if (r.status === 400 && denk) {
+          denk = null; // Modell kennt die Denk-Einstellung nicht → ohne
+          r = await anfrage();
+        }
+        if (r.ok) {
+          ok = true;
+          if (!denk) speichereEinstellungen({ ...einstellungen(), ohneDenken: [...new Set([...(einstellungen().ohneDenken || []), modell])] });
+        } else info = r.status === 429 ? "Kontingent erreicht" : r.status === 404 ? "Modell nicht verfügbar" : `Fehler ${r.status}`;
       } catch (err) {
         info = err.zeit ? "Zeitüberschreitung (über 20 s)" : "Keine Verbindung";
       }

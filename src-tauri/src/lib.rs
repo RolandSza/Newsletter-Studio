@@ -5,6 +5,8 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        // merkt sich den gewählten Server-Ordner auch nach einem Neustart
+        .plugin(tauri_plugin_persisted_scope::init())
         .setup(|app| {
             #[cfg(desktop)]
             app.handle()

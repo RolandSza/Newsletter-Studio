@@ -5,10 +5,14 @@ import * as KI from "./gemini.js";
 import { vonShopLink, alleBilder, bildMerken, bildVergessen, eigeneBilder, inApp } from "./produkt.js";
 import { paketDateien, speichereOrdner, blogHtml, kannSpeichern } from "./export.js";
 import { PLAN_2027, STREAMS } from "./plan2027.js";
+import * as A from "./ablage.js";
 
 const KEY = "ep_studio_v1";
 const KEY_VERLAUF = "ep_verlauf_v1";
 const KEY_PLAN = "ep_plan_v1";
+const KEY_PROFIL = "ep_profil_v1";
+const KEY_SYNC = "ep_sync_v1";
+const KEY_LOESCH = "ep_loesch_v1";
 const STATUS = ["In Arbeit", "Zur Freigabe", "Freigegeben", "Versendet"];
 const STATUS_KLASSE = { "In Arbeit": "s-arbeit", "Zur Freigabe": "s-freigabe", Freigegeben: "s-frei", Versendet: "s-versendet" };
 const $ = (s, el = document) => el.querySelector(s);
@@ -24,6 +28,7 @@ const lesen = (k, d) => {
     return d;
   }
 };
+const ich = () => lesen(KEY_PROFIL, {}).name || "";
 let db = laden();
 let offen = new Set();
 let zuletztOffen = null;
@@ -31,6 +36,7 @@ function laden() {
   const d = lesen(KEY, null);
   if (d && Array.isArray(d.newsletter)) return d;
   const start = ausVorlage("branche");
+  start.beispiel = start.geaendert; // Beispiel – wird nicht auf den Server geladen, solange unverändert
   return { newsletter: [start], aktiv: start.id };
 }
 let speicherTimer;
@@ -41,6 +47,7 @@ function speichern() {
     try {
       localStorage.setItem(KEY, JSON.stringify(db));
       $("#save-state").textContent = "Gespeichert";
+      abgleichBald();
     } catch (e) {
       $("#save-state").textContent = "Speichern fehlgeschlagen";
     }
@@ -63,6 +70,7 @@ function ausVorlage(id) {
     preheader: nl.preheader || "",
     notiz: "",
     bausteine: nl.bausteine,
+    erstelltVon: ich(),
     geaendert: Date.now(),
   };
 }
@@ -97,7 +105,7 @@ function zurueck(richtung) {
   nach.push(JSON.stringify(n));
   const alt = JSON.parse(von.pop());
   Object.keys(n).forEach((k) => delete n[k]);
-  Object.assign(n, alt);
+  Object.assign(n, alt, { geaendert: Date.now() });
   speichern();
   alles();
   toast(richtung === "undo" ? "Rückgängig gemacht" : "Wiederhergestellt");
@@ -198,6 +206,145 @@ function kiNoetig() {
   }
 })();
 
+// ============================================================ Gemeinsamer Ordner (Server)
+// Jeder Newsletter ist eine Datei im Server-Ordner. Abgleich alle 15 Sekunden und nach jeder Änderung.
+// Neueste Änderung gewinnt; die ältere Fassung landet sicherheitshalber im „Verlauf“.
+const sperrenFremd = {}; // id → {wer, zeit} – andere Computer, die den Newsletter offen haben
+const trotzdem = new Set();
+let eigeneSperre = null;
+let abgleichLaeuft = false, abgleichTimer, zuletztAbgeglichen = 0, serverOk = null;
+function syncStatus(text, art) {
+  const el = $("#sync-state");
+  if (!el) return;
+  el.textContent = text;
+  el.className = "sync " + (art || "");
+  el.hidden = !text;
+}
+function abgleichBald(ms = 1500) {
+  if (!A.ordner()) return;
+  clearTimeout(abgleichTimer);
+  abgleichTimer = setTimeout(abgleich, ms);
+}
+const imEditorAmTippen = () => document.activeElement?.closest?.("#editor") && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+async function abgleich() {
+  if (!A.ordner() || abgleichLaeuft) return;
+  abgleichLaeuft = true;
+  const synced = lesen(KEY_SYNC, {});
+  let geaendertListe = false, aktivNeu = false;
+  try {
+    // 1. Vom Server holen
+    const remote = await A.alleNewsletter();
+    for (const r of remote) {
+      const i = db.newsletter.findIndex((n) => n.id === r.id);
+      const lokal = db.newsletter[i];
+      if (r.geloescht) {
+        if (lokal && (lokal.geaendert || 0) <= r.geaendert) {
+          standSichern("Auf anderem Computer gelöscht", lokal);
+          db.newsletter.splice(i, 1);
+          if (db.aktiv === r.id) (db.aktiv = db.newsletter[0]?.id), (aktivNeu = true);
+          geaendertListe = true;
+        }
+        synced[r.id] = r.geaendert;
+        continue;
+      }
+      if (!lokal) {
+        if (lesen(KEY_LOESCH, []).includes(r.id)) continue;
+        db.newsletter.push(r);
+        synced[r.id] = r.geaendert;
+        geaendertListe = true;
+      } else if ((r.geaendert || 0) > (lokal.geaendert || 0)) {
+        if ((lokal.geaendert || 0) > (synced[r.id] || 0)) standSichern("Vor dem Abgleich (auch auf anderem Computer geändert)", lokal);
+        if (r.id === db.aktiv && imEditorAmTippen()) continue; // nicht unter den Fingern wegziehen – beim nächsten Mal
+        Object.keys(lokal).forEach((k) => delete lokal[k]);
+        Object.assign(lokal, r);
+        synced[r.id] = r.geaendert;
+        geaendertListe = true;
+        if (r.id === db.aktiv) aktivNeu = true;
+      }
+    }
+    // 2. Eigene Änderungen hochladen
+    for (const n of db.newsletter) {
+      if (n.beispiel && n.beispiel === n.geaendert) continue;
+      if ((n.geaendert || 0) > (synced[n.id] || 0)) {
+        if (ich()) n.bearbeitetVon = ich();
+        n.erstelltVon ||= ich();
+        await A.speichereNewsletter(n);
+        synced[n.id] = n.geaendert;
+      }
+    }
+    const loesch = lesen(KEY_LOESCH, []);
+    for (const id of loesch) await A.speichereNewsletter({ id, geloescht: true, geaendert: Date.now(), von: ich() });
+    localStorage.setItem(KEY_LOESCH, "[]");
+    // 3. Wer arbeitet gerade woran?
+    for (const n of db.newsletter) {
+      const s = await A.sperreLesen(n.id);
+      const vorher = !!sperrenFremd[n.id];
+      if (s) sperrenFremd[n.id] = s;
+      else delete sperrenFremd[n.id];
+      if (n.id === db.aktiv && vorher !== !!s) aktivNeu = true;
+      if (vorher !== !!s) geaendertListe = true;
+    }
+    if (eigeneSperre && Date.now() - eigeneSperre.zeit > 60000) await sperreFuer(eigeneSperre.id, true);
+    await gemeinsameDaten();
+    localStorage.setItem(KEY_SYNC, JSON.stringify(synced));
+    localStorage.setItem(KEY, JSON.stringify(db));
+    zuletztAbgeglichen = Date.now();
+    serverOk = true;
+    syncStatus("● Server verbunden", "ok");
+    if (geaendertListe) renderListe();
+    if (aktivNeu && !imEditorAmTippen()) (renderEditor(), renderVorschau());
+  } catch (err) {
+    localStorage.setItem(KEY_SYNC, JSON.stringify(synced));
+    if (serverOk !== false) toast("Server nicht erreichbar – Ihre Änderungen bleiben hier gespeichert und werden später übertragen.", true);
+    serverOk = false;
+    syncStatus("● Server nicht erreichbar – wird später abgeglichen", "fehler");
+  }
+  abgleichLaeuft = false;
+}
+// Sperre: „ich habe diesen Newsletter offen“ – andere sehen das und bearbeiten ihn nicht gleichzeitig
+async function sperreFuer(id, erneuern) {
+  if (!A.ordner() || !ich()) return;
+  try {
+    if (eigeneSperre && eigeneSperre.id !== id) {
+      await A.sperreLoesen(eigeneSperre.id);
+      eigeneSperre = null;
+    }
+    if (sperrenFremd[id] && !trotzdem.has(id)) return;
+    if (!eigeneSperre || erneuern) {
+      await A.sperreSetzen(id, ich());
+      eigeneSperre = { id, zeit: Date.now() };
+    }
+  } catch (e) {}
+}
+window.addEventListener("beforeunload", () => {
+  if (eigeneSperre) A.sperreLoesen(eigeneSperre.id).catch(() => {});
+});
+// Jahresplan und eigene Bilder für alle
+async function planTeilen() {
+  await A.schreibeGemeinsam("jahresplan", { zeit: Date.now(), von: ich(), plan: lesen(KEY_PLAN, null), streams: lesen(KEY_STREAMS, null), info: lesen("ep_plan_info_v1", {}) });
+  localStorage.setItem("ep_plan_zeit_v1", String(Date.now()));
+}
+async function gemeinsameDaten() {
+  const jp = await A.liesGemeinsam("jahresplan");
+  const lokalZeit = Number(localStorage.getItem("ep_plan_zeit_v1") || 0);
+  if (jp && jp.zeit > lokalZeit && jp.plan) {
+    localStorage.setItem(KEY_PLAN, JSON.stringify(jp.plan));
+    if (jp.streams) localStorage.setItem(KEY_STREAMS, JSON.stringify(jp.streams));
+    localStorage.setItem("ep_plan_info_v1", JSON.stringify({ ...(jp.info || {}), von: jp.von }));
+    localStorage.setItem("ep_plan_zeit_v1", String(jp.zeit));
+    if ($("#view-plan").classList.contains("active")) renderPlan();
+  } else if (!jp && lesen(KEY_PLAN, null)) await planTeilen();
+  // eigene Bilder: zusammenführen
+  const rb = (await A.liesGemeinsam("bilder"))?.bilder || [];
+  const lokal = eigeneBilder();
+  const alle = [...lokal];
+  rb.forEach((b) => !alle.some((x) => x.url === b.url) && alle.push(b));
+  if (alle.length !== lokal.length) localStorage.setItem("ep_bilder_v1", JSON.stringify(alle));
+  if (alle.length !== rb.length) await A.schreibeGemeinsam("bilder", { zeit: Date.now(), bilder: alle });
+}
+setInterval(() => A.ordner() && abgleich(), 15000);
+window.addEventListener("focus", () => abgleichBald(300));
+
 // ============================================================ Kurzanleitung
 const KEY_INTRO = "ep_intro_v1";
 function einfuehrung(immer) {
@@ -209,13 +356,20 @@ function einfuehrung(immer) {
       <div class="intro-schritt"><b>2</b><div><strong>Texte und Bilder eintragen</strong><span>In der Mitte. Ein Klick auf einen Bereich in der Vorschau öffnet die passende Stelle. Bilder holen Sie per Shop-Link.</span></div></div>
       <div class="intro-schritt"><b>3</b><div><strong>Mit ✦ KI-Hilfe schneller schreiben</strong><span>Vorschläge für Betreff und Vorschautext, Text aus Stichpunkten, KI-Korrektur. Die Ergebnisse erscheinen rechts – Sie können dabei weiterarbeiten.</span></div></div>
       <div class="intro-schritt"><b>4</b><div><strong>Prüfen und exportieren</strong><span>Unten rechts: „Prüfen“, dann „Export-Paket“ oder „HTML kopieren“ für SuperMailer.</span></div></div>
+      <div class="feld" style="margin-top:6px"><label>Wie heißen Sie?</label><input id="intro-name" value="${esc(ich())}" placeholder="Vorname genügt"><span class="hilfe">Damit Kolleginnen und Kollegen sehen, wer woran arbeitet.</span></div>
       <p class="hilfe">Alles wird automatisch gespeichert. Fehler lassen sich mit ↶ rückgängig machen. Diese Anleitung finden Sie jederzeit unter Einstellungen.</p>
-      <div class="row-btns"><button class="btn btn-primary" id="intro-ok">Los geht’s</button>${KI.istBereit() ? "" : `<button class="btn" id="intro-ki">KI-Hilfe einrichten</button>`}</div>
+      <div class="row-btns"><button class="btn btn-primary" id="intro-ok">Los geht’s</button>${A.kannOrdner() && !A.ordner() ? `<button class="btn" id="intro-ordner">Gemeinsamen Ordner einrichten</button>` : ""}${KI.istBereit() ? "" : `<button class="btn" id="intro-ki">KI-Hilfe einrichten</button>`}</div>
     </div>`
   );
   localStorage.setItem(KEY_INTRO, "1");
-  $("#intro-ok").onclick = modalZu;
-  if ($("#intro-ki")) $("#intro-ki").onclick = () => (modalZu(), zeigeTab("einstellungen"));
+  const nameMerken = () => {
+    const name = $("#intro-name").value.trim().slice(0, 30);
+    if (name) localStorage.setItem(KEY_PROFIL, JSON.stringify({ name }));
+    $("#wer-bin-ich").textContent = ich() ? "👤 " + ich() : "";
+  };
+  $("#intro-ok").onclick = () => (nameMerken(), modalZu(), renderListe());
+  if ($("#intro-ki")) $("#intro-ki").onclick = () => (nameMerken(), modalZu(), zeigeTab("einstellungen"));
+  if ($("#intro-ordner")) $("#intro-ordner").onclick = () => (nameMerken(), modalZu(), zeigeTab("einstellungen"), setTimeout(() => $("#ordner-waehlen").scrollIntoView({ block: "center" }), 100));
 }
 
 // ============================================================ Tabs
@@ -229,10 +383,15 @@ function zeigeTab(name) {
 $$(".tab").forEach((t) => (t.onclick = () => zeigeTab(t.dataset.view)));
 
 // ============================================================ Liste
+let listeFilter = "alle";
 function renderListe() {
   const q = ($("#suche").value || "").toLowerCase();
+  const geteilt = !!A.ordner() && !!ich();
+  $("#liste-filter").hidden = !geteilt;
+  $$("#liste-filter button").forEach((b) => b.classList.toggle("active", b.dataset.f === listeFilter));
   const items = db.newsletter
     .filter((n) => !q || (n.titel + " " + n.betreff + " " + n.zielgruppe).toLowerCase().includes(q))
+    .filter((n) => !geteilt || listeFilter === "alle" || n.erstelltVon === ich() || n.bearbeitetVon === ich() || !n.erstelltVon)
     .sort((a, b) => (a.versand || "9").localeCompare(b.versand || "9"));
   $("#nl-liste").innerHTML =
     items
@@ -240,6 +399,7 @@ function renderListe() {
         (n) => `<div class="nl-item ${n.id === db.aktiv ? "active" : ""}" data-id="${n.id}">
         <div class="nl-titel"><span>${esc(n.titel)}</span><button class="nl-weg" data-weg="${n.id}" title="Newsletter löschen">✕</button></div>
         <div class="nl-meta"><span>${n.versand ? datumText(n.versand) : "ohne Datum"}</span><span class="status ${STATUS_KLASSE[n.status] || ""}">${esc(n.status)}</span></div>
+        ${geteilt && (n.bearbeitetVon || n.erstelltVon) ? `<div class="nl-wer">${sperrenFremd[n.id] ? `<span class="rot">● ${esc(sperrenFremd[n.id].wer)} arbeitet gerade daran</span>` : `zuletzt: ${esc(n.bearbeitetVon || n.erstelltVon)}`}</div>` : ""}
       </div>`
       )
       .join("") || `<p class="muted">Nichts gefunden.</p>`;
@@ -255,6 +415,12 @@ $("#nl-liste").onclick = (e) => {
   alles();
 };
 $("#suche").oninput = renderListe;
+$("#liste-filter").onclick = (e) => {
+  const b = e.target.closest("[data-f]");
+  if (!b) return;
+  listeFilter = b.dataset.f;
+  renderListe();
+};
 // Löschen mit Rückfrage – und 8 Sekunden lang „Rückgängig“
 async function nlLoeschen(id) {
   const n = db.newsletter.find((x) => x.id === id);
@@ -264,6 +430,7 @@ async function nlLoeschen(id) {
   const warAktiv = db.aktiv === id;
   standSichern("Vor dem Löschen", n);
   db.newsletter.splice(pos, 1);
+  localStorage.setItem(KEY_LOESCH, JSON.stringify([...lesen(KEY_LOESCH, []).filter((x) => x !== id), id]));
   if (!db.newsletter.length) db.newsletter.push(ausVorlage("leer"));
   if (warAktiv) {
     db.aktiv = db.newsletter[Math.min(pos, db.newsletter.length - 1)].id;
@@ -275,6 +442,8 @@ async function nlLoeschen(id) {
     text: "Rückgängig",
     fn: () => {
       db.newsletter.splice(pos, 0, n);
+      n.geaendert = Date.now();
+      localStorage.setItem(KEY_LOESCH, JSON.stringify(lesen(KEY_LOESCH, []).filter((x) => x !== n.id)));
       if (warAktiv) db.aktiv = n.id;
       speichern();
       alles();
@@ -314,7 +483,8 @@ function feld(label, pfad, wert, opt = {}) {
       : typ === "select"
       ? `<select data-p="${pfad}">${opt.optionen.map((o) => `<option ${o === wert ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
       : `<input type="${typ}" data-p="${pfad}" value="${esc(wert)}" placeholder="${esc(opt.ph || "")}">`;
-  return `<div class="feld"><label><span>${label}</span><span class="label-rechts">${zaehler}${ki}</span></label>${ctl}${opt.hilfe ? `<span class="hilfe">${opt.hilfe}</span>` : ""}</div>`;
+  const info = opt.info ? ` <span class="info" tabindex="0" data-tip="${esc(opt.info)}">?</span>` : "";
+  return `<div class="feld"><label><span>${label}${info}</span><span class="label-rechts">${zaehler}${ki}</span></label>${ctl}${opt.hilfe ? `<span class="hilfe">${opt.hilfe}</span>` : ""}</div>`;
 }
 const check = (label, pfad, wert) => `<label class="check"><input type="checkbox" data-p="${pfad}" ${wert ? "checked" : ""}> ${label}</label>`;
 const umformMenu = (pfad) =>
@@ -348,8 +518,8 @@ function fotoItem(it, P, nr, gross) {
         <button class="btn btn-klein" data-act="shop-holen" data-pfad="${P}" data-gross="${gross ? 1 : ""}">Holen</button>
         <button class="btn btn-klein" data-act="bibliothek" data-pfad="${P}" data-gross="${gross ? 1 : ""}">Bibliothek</button>
       </div>
-      ${feld(`${nr ? `Foto ${nr} – ` : ""}Bild-Adresse`, P + "url", it.url, { ph: "https://www.europack-world.com/…" })}
-      <div class="zwei">${feld(gross ? "Alt-Text" : "Beschriftung", gross ? P + "alt" : P + "titel", gross ? it.alt : it.titel)}${gross ? feld("Link beim Klick", P + "link", it.link) : feld("Alt-Text", P + "alt", it.alt)}</div>
+      ${feld(`${nr ? `Foto ${nr} – ` : ""}Bild-Adresse`, P + "url", it.url, { ph: "https://www.europack-world.com/…", info: "Die Internet-Adresse des Bildes. Am einfachsten: oben den Shop-Link einfügen und „Holen“ klicken – oder „Bibliothek“." })}
+      <div class="zwei">${feld(gross ? "Alt-Text" : "Beschriftung", gross ? P + "alt" : P + "titel", gross ? it.alt : it.titel, gross ? { info: "Kurze Beschreibung des Bildes. Wird angezeigt, wenn Bilder blockiert sind, und vorgelesen für Blinde." } : {})}${gross ? feld("Link beim Klick", P + "link", it.link) : feld("Alt-Text", P + "alt", it.alt, { info: "Kurze Beschreibung des Bildes. Wird angezeigt, wenn Bilder blockiert sind, und vorgelesen für Blinde." })}</div>
       ${gross ? "" : feld("Link beim Klick", P + "link", it.link)}
     </div>
   </div>`;
@@ -361,7 +531,7 @@ function bausteinBody(b, i) {
     case "einleitung":
       return (
         `<div class="ki-box"><button class="btn btn-ki" data-act="ki-stichpunkte" data-i="${i}">✦ Text aus Stichpunkten schreiben</button><span class="hilfe">Gemini schreibt Dachzeile, Überschrift und Brief im Europack-Ton.</span></div>` +
-        feld("Dachzeile (klein, rot)", P + "dachzeile", b.dachzeile, { ph: "z. B. Ostern 2027" }) +
+        feld("Dachzeile (klein, rot)", P + "dachzeile", b.dachzeile, { ph: "z. B. Ostern 2027", info: "Die kleine rote Zeile über der Überschrift. 2–4 Wörter, sagt worum es geht." }) +
         `<div class="zwei">${feld("Überschrift", P + "ueberschrift", b.ueberschrift)}${feld("Emoji am Ende (optional)", P + "emoji", b.emoji, { ph: "z. B. 🎄" })}</div>` +
         check("Anrede „Liebe Kundinnen und Kunden,“", P + "anrede", b.anrede !== false) +
         feld("Text", P + "text", b.text, { typ: "textarea", rows: 7, hilfe: "Leerzeile = neuer Absatz. **Wort** = fett." }) +
@@ -473,17 +643,19 @@ function renderEditor() {
       <button class="btn-text" data-act="nl-kopie" title="Newsletter duplizieren">⧉</button>
       <button class="btn-text gefahr" data-act="nl-weg" title="Newsletter löschen">🗑</button>
     </div>
+    <div id="fortschritt"></div>
+    ${sperrenFremd[n.id] && !trotzdem.has(n.id) ? `<div class="sperr-hinweis"><strong>${esc(sperrenFremd[n.id].wer)}</strong> hat diesen Newsletter gerade auf einem anderen Computer offen. Damit nichts überschrieben wird, ist er hier nur zum Ansehen.<div class="row-btns" style="margin-top:8px"><button class="btn btn-klein" data-act="trotzdem">Trotzdem bearbeiten</button></div></div>` : ""}
     ${planInfo ? `<div class="plan-hinweis"><strong>Aus dem Jahresplan (Nr. ${planInfo.nr}):</strong> ${esc(planInfo.thema)}${planInfo.mechanik ? ` · ${esc(planInfo.mechanik)}` : ""}${planInfo.notiz ? `<br><span class="muted">${esc(planInfo.notiz)}</span>` : ""}</div>` : ""}
     <div class="sektion">
       <h3>1 · Grunddaten</h3>
-      <div class="zwei">${feld("Versanddatum", "versand", n.versand, { typ: "date" })}${feld("Status", "status", n.status, { typ: "select", optionen: STATUS })}</div>
-      <div class="zwei">${feld("Empfänger (Liste in SuperMailer)", "zielgruppe", n.zielgruppe, { ph: "z. B. Alle Kunden" })}${feld("Kurzname für die Auswertung", "thema", n.thema, { ph: "z. B. Ostern_Baecker" })}</div>
+      <div class="zwei">${feld("Versanddatum", "versand", n.versand, { typ: "date", info: "Der Tag, an dem der Newsletter in SuperMailer verschickt wird. Wird für die Prüfung der Wochentage und für die GA-Tags verwendet." })}${feld("Status", "status", n.status, { typ: "select", optionen: STATUS, info: "In Arbeit → Zur Freigabe (Chef schaut drüber) → Freigegeben → Versendet. Hilft, den Überblick zu behalten." })}</div>
+      <div class="zwei">${feld("Empfänger (Liste in SuperMailer)", "zielgruppe", n.zielgruppe, { ph: "z. B. Alle Kunden", info: "Nur zur Erinnerung, an welche Empfängerliste in SuperMailer der Newsletter geht. Kundendaten selbst kommen nie in diese App." })}${feld("Kurzname für die Auswertung", "thema", n.thema, { ph: "z. B. Ostern_Baecker", info: "Ohne Leerzeichen. Daraus entsteht der GA-Tag „Kampagne“, damit man in Google Analytics sieht, wie viele über diesen Newsletter in den Shop kamen." })}</div>
       <span class="hilfe">Der Kurzname landet in den GA-Tags, damit man später in Google Analytics sieht, was dieser Newsletter gebracht hat.</span>
     </div>
     <div class="sektion">
       <h3>2 · So erscheint er im Postfach</h3>
-      ${feld("Betreff", "betreff", n.betreff, { max: 45, ki: "betreff", kiText: "Vorschläge", hilfe: "Kurz, damit er am Handy ganz sichtbar ist. Höchstens ein Emoji am Ende." })}
-      ${feld("Vorschautext", "preheader", n.preheader, { typ: "textarea", rows: 2, max: 110, min: 80, ki: "preheader", kiText: "Vorschläge", hilfe: "Steht im Postfach neben dem Betreff. Ideal 80–110 Zeichen." })}
+      ${feld("Betreff", "betreff", n.betreff, { max: 45, ki: "betreff", kiText: "Vorschläge", info: "Die fette Zeile im Postfach. Entscheidet, ob die Mail geöffnet wird. Am Handy werden nur ca. 45 Zeichen angezeigt.", hilfe: "Kurz, damit er am Handy ganz sichtbar ist. Höchstens ein Emoji am Ende." })}
+      ${feld("Vorschautext", "preheader", n.preheader, { typ: "textarea", rows: 2, max: 110, min: 80, ki: "preheader", kiText: "Vorschläge", info: "Die graue Zeile unter dem Betreff im Postfach (auch „Preheader“). Ergänzt den Betreff – nicht wiederholen. Im Newsletter selbst ist er unsichtbar.", hilfe: "Steht im Postfach neben dem Betreff. Ideal 80–110 Zeichen." })}
     </div>
     <div class="sektion">
       <h3>3 · Inhalt <span class="h3-tipp">Baustein anklicken zum Bearbeiten – oder direkt in der Vorschau</span></h3>
@@ -491,6 +663,10 @@ function renderEditor() {
       <button class="btn btn-block btn-plus" data-act="plus">+ Baustein hinzufügen</button>
     </div>`;
   undoKnoepfe();
+  $("#editor").classList.toggle("gesperrt", !!sperrenFremd[n.id] && !trotzdem.has(n.id));
+  renderFortschritt();
+  bilderTesten();
+  sperreFuer(n.id);
 }
 
 function holePfad(obj, pfad) {
@@ -571,6 +747,7 @@ $("#editor").addEventListener("click", async (e) => {
     case "redo": return zurueck("redo");
     case "verlauf": return zeigeVerlauf();
     case "plus": return bausteinAuswahl();
+    case "trotzdem": trotzdem.add(n.id); return renderEditor();
     case "ki-stichpunkte": return kiStichpunkte(i);
     case "shop-holen": return shopHolen(el);
     case "bibliothek": return bibliothekWaehlen(el.dataset.pfad, !!el.dataset.gross);
@@ -597,6 +774,7 @@ $("#editor").addEventListener("click", async (e) => {
     c.id = neueId("n");
     c.titel += " (Kopie)";
     c.status = "In Arbeit";
+    c.erstelltVon = ich();
     delete c.planNr;
     db.newsletter.push(c);
     db.aktiv = c.id;
@@ -1057,6 +1235,7 @@ function renderVorschau() {
   $("#pf-pre").textContent = n.preheader || "";
   $("#pf-datum").textContent = n.versand ? datumText(n.versand) : "";
   renderChecks(runChecks(n));
+  renderFortschritt();
 }
 function oeffneBaustein(bid) {
   offen.add(bid);
@@ -1073,10 +1252,10 @@ function renderChecks(list) {
   const zeigen = fehler.length ? fehler : [{ lvl: "ok", msg: "Alles in Ordnung" }];
   $("#checks").innerHTML = zeigen.map((c) => `<span class="ck ${c.lvl}">${c.lvl === "ok" ? "✓" : c.lvl === "warn" ? "!" : "✕"} ${esc(c.msg)}</span>`).join("");
 }
-$$(".seg-btn").forEach(
+$$(".vorschau-bar .seg-btn").forEach(
   (b) =>
     (b.onclick = () => {
-      $$(".seg-btn").forEach((x) => x.classList.toggle("active", x === b));
+      $$(".vorschau-bar .seg-btn").forEach((x) => x.classList.toggle("active", x === b));
       $("#rahmen").classList.toggle("handy", b.dataset.mode === "handy");
       setTimeout(renderVorschau, 220);
     })
@@ -1091,6 +1270,146 @@ $("#btn-pruefen").onclick = async () => {
   const err = alle.filter((c) => c.lvl === "err").length;
   toast(err ? `${err} Fehler gefunden` : "Prüfung bestanden");
 };
+
+// ============================================================ Fortschritt & „Was fehlt noch?“
+function offeneSchritte(n) {
+  const todo = [];
+  const T2 = (schritt, text, ziel) => todo.push({ schritt, text, ziel });
+  if (!n.versand) T2(0, "Versanddatum eintragen", "versand");
+  if (!n.titel || n.titel === "Neuer Newsletter") T2(0, "Newsletter benennen (ganz oben)", "titel");
+  if (!n.betreff) T2(1, "Betreff schreiben – „✦ Vorschläge“ hilft", "betreff");
+  else if (n.betreff.length > 45) T2(1, `Betreff kürzen (${n.betreff.length} von 45 Zeichen)`, "betreff");
+  const pre = (n.preheader || "").length;
+  if (!pre) T2(1, "Vorschautext schreiben – „✦ Vorschläge“ hilft", "preheader");
+  else if (pre < 80 || pre > 110) T2(1, `Vorschautext auf 80–110 Zeichen bringen (jetzt ${pre})`, "preheader");
+  const bs = n.bausteine || [];
+  const ei = bs.findIndex((b) => b.typ === "einleitung" && b.aktiv !== false);
+  if (ei < 0) T2(2, "Baustein „Überschrift + Brief“ hinzufügen", "plus");
+  else {
+    if (!bs[ei].ueberschrift || bs[ei].ueberschrift === "Überschrift") T2(2, "Überschrift schreiben", `b.${ei}.ueberschrift`);
+    if (!String(bs[ei].text || "").trim()) T2(2, "Brieftext schreiben – oder „✦ Text aus Stichpunkten“", `b.${ei}.text`);
+  }
+  bs.forEach((b, i) => {
+    if (b.aktiv === false) return;
+    const name = BAUSTEINE[b.typ]?.name || "";
+    if (b.typ === "fotos3") (b.items || []).forEach((it, k) => !it.url && T2(2, `${name}: Foto ${k + 1} fehlt`, `b.${i}.items.${k}.url`));
+    if (b.typ === "foto" && !b.url) T2(2, `${name}: Bild fehlt`, `b.${i}.url`);
+    if (b.typ === "produkt" && !b.url) T2(2, `${name}: Shop-Link einfügen und „Holen“`, `b.${i}.titel`);
+    if (b.typ === "button" && (!b.text || !b.link)) T2(2, "Button braucht Text und Link", `b.${i}.text`);
+    for (const [k, v] of Object.entries(b)) if (typeof v === "string" && /\[bitte ergänzen\]/i.test(v)) T2(2, `„[bitte ergänzen]“ ersetzen (${name})`, `b.${i}.${k}`);
+  });
+  const fehler = runChecks(n).filter((c) => c.lvl === "err");
+  if (!todo.length && fehler.length) T2(3, fehler[0].msg, "pruefen");
+  return todo;
+}
+const SCHRITTE = ["Daten", "Postfach", "Inhalt", "Prüfen", "Fertig"];
+function renderFortschritt() {
+  const el = $("#fortschritt");
+  const n = aktiv();
+  if (!el || !n) return;
+  const todo = offeneSchritte(n);
+  const erledigt = (i) => (i < 4 ? !todo.some((t) => t.schritt === i) && (i < 3 || !todo.length) : !!n.exportiert || ["Freigegeben", "Versendet"].includes(n.status));
+  const aktuell = SCHRITTE.findIndex((_, i) => !erledigt(i));
+  el.innerHTML =
+    `<div class="schritte-leiste">${SCHRITTE.map((t, i) => `<span class="schritt ${erledigt(i) ? "fertig" : i === aktuell ? "jetzt" : ""}"><b>${erledigt(i) ? "✓" : i + 1}</b>${t}</span>`).join("")}</div>` +
+    (todo.length
+      ? `<div class="fehlt"><div class="fehlt-kopf">Was fehlt noch?</div>${todo
+          .slice(0, 3)
+          .map((t) => `<button class="fehlt-punkt" data-gehe="${esc(t.ziel)}">→ ${esc(t.text)}</button>`)
+          .join("")}${todo.length > 3 ? `<span class="muted klein">und ${todo.length - 3} weitere</span>` : ""}</div>`
+      : `<div class="fehlt bereit"><span>✓ Alles ausgefüllt. Jetzt prüfen und exportieren.</span><button class="btn btn-primary btn-klein" data-gehe="fertig">Fertig &amp; exportieren ›</button></div>`);
+}
+$("#editor").addEventListener("click", (e) => {
+  const g = e.target.closest("[data-gehe]");
+  if (!g) return;
+  const z = g.dataset.gehe;
+  if (z === "plus") return bausteinAuswahl();
+  if (z === "pruefen") return $("#btn-pruefen").click();
+  if (z === "fertig") return fertigAssistent();
+  zeigeFeld(z);
+});
+// Bilder, die nicht laden, sofort sichtbar machen
+function bilderTesten() {
+  $$("#editor .foto-thumb").forEach((th) => {
+    const m = th.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/);
+    th.classList.remove("kaputt");
+    if (!m || !m[1]) return;
+    const img = new Image();
+    img.onerror = () => th.classList.add("kaputt");
+    img.src = m[1];
+  });
+}
+window.addEventListener("offline", () => toast("Keine Internetverbindung – KI und „Holen“ funktionieren gerade nicht. Alles andere geht weiter.", true));
+window.addEventListener("online", () => toast("Wieder online"));
+
+// ============================================================ Fertig-Assistent
+async function fertigAssistent() {
+  const n = aktiv();
+  modal(
+    `Fertig? – ${n.titel}`,
+    `<div class="assist">
+      <section><h4><b>1</b> Automatische Prüfung</h4><div id="as-pruef">${laedt("Prüfe Texte, Wochentage, Links und Bilder …")}</div></section>
+      <section><h4><b>2</b> Kurz selbst kontrollieren</h4>
+        <label class="check"><input type="checkbox"> Betreff und Vorschautext gelesen – passen sie zusammen?</label>
+        <label class="check"><input type="checkbox"> Daten, Fristen und Mengen stimmen (lieber zweimal schauen)</label>
+        <label class="check"><input type="checkbox"> Handy-Vorschau angesehen</label>
+        <label class="check"><input type="checkbox"> Vom Chef freigegeben (dafür das Export-Paket schicken)</label>
+      </section>
+      <section><h4><b>3</b> Exportieren</h4>
+        <div class="assist-knoepfe">
+          <button class="btn btn-primary" data-x="paket"><strong>Export-Paket speichern</strong><span>Alle Dateien in einem Ordner – zum Schicken an den Chef und als Archiv</span></button>
+          <button class="btn" data-x="html"><strong>HTML kopieren</strong><span>Für SuperMailer (Quelltext-Ansicht)</span></button>
+          <button class="btn" data-x="text"><strong>Textversion kopieren</strong><span>Für die Text-E-Mail in SuperMailer</span></button>
+          <button class="btn" data-x="ga"><strong>Betreff &amp; GA-Tags</strong><span>Zum Einfügen in SuperMailer</span></button>
+        </div>
+        <details class="mehr" open><summary>So geht’s in SuperMailer</summary><ol class="anleitung">
+          <li>„HTML kopieren“ → in SuperMailer die <strong>Quelltext-Ansicht</strong> öffnen → alles ersetzen. Nie im visuellen Editor ändern.</li>
+          <li>„Textversion kopieren“ → bei der Text-E-Mail einfügen.</li>
+          <li>Betreff, Vorschautext und GA-Tags (Quelle, Medium, Kampagne) eintragen.</li>
+          <li>Testmail an sich selbst schicken: am Computer und am Handy ansehen, Links anklicken.</li>
+          <li>Empfängerliste wählen (${esc(n.zielgruppe || "Alle Kunden")}) und zum geplanten Termin${n.versand ? ` (${datumText(n.versand)})` : ""} versenden.</li>
+          <li>Danach hier den Status auf „Versendet“ setzen und den Blog-Beitrag in Shopware anlegen („Blog“).</li>
+        </ol></details>
+        <div class="row-btns" style="margin-top:10px;flex-wrap:wrap"><span class="muted" style="align-self:center">Status setzen:</span>${STATUS.map((st) => `<button class="chip ${n.status === st ? "an" : ""}" data-st="${esc(st)}">${esc(st)}</button>`).join("")}</div>
+      </section>
+    </div>`,
+    true
+  );
+  $("#modal-body").onclick = async (e) => {
+    const x = e.target.closest("[data-x]")?.dataset.x;
+    const st = e.target.closest("[data-st]")?.dataset.st;
+    const gehe = e.target.closest("[data-zu]")?.dataset.zu;
+    if (gehe) return modalZu(), zeigeFeld(gehe);
+    if (st) {
+      merkeVorher();
+      n.status = st;
+      n.geaendert = Date.now();
+      speichern();
+      renderListe();
+      renderEditor();
+      $$("[data-st]").forEach((b) => b.classList.toggle("an", b.dataset.st === st));
+      return toast(`Status: ${st}`);
+    }
+    if (!x) return;
+    n.exportiert = Date.now();
+    n.geaendert = Date.now();
+    speichern();
+    if (x === "paket") return exportPaket();
+    if (x === "html") {
+      standSichern("HTML kopiert");
+      return kopieren(buildEmail(n), "HTML kopiert – in SuperMailer in der Quelltext-Ansicht einfügen");
+    }
+    if (x === "text") return kopieren(buildText(n), "Textversion kopiert");
+    if (x === "ga") return $('.export [data-copy="ga"]').click();
+  };
+  const ergebnis = [...runChecks(n), ...(await pruefeBilder(n))];
+  if (!$("#as-pruef")) return;
+  const fehler = ergebnis.filter((c) => c.lvl === "err"), warn = ergebnis.filter((c) => c.lvl === "warn");
+  $("#as-pruef").innerHTML =
+    (fehler.length ? `<p class="fehler">✕ ${fehler.length} Fehler – bitte vor dem Versand beheben:</p>` : `<p class="ki-ok">✓ Keine Fehler gefunden.</p>`) +
+    [...fehler, ...warn].map((c) => `<div class="ck ${c.lvl}" style="display:block;margin-bottom:4px">${c.lvl === "err" ? "✕" : "!"} ${esc(c.msg)}</div>`).join("") +
+    (offeneSchritte(n).length ? `<p class="hilfe">Noch offen: ${offeneSchritte(n).slice(0, 3).map((t) => `<a href="#" data-zu="${esc(t.ziel)}">${esc(t.text)}</a>`).join(" · ")}</p>` : "");
+}
 
 // ============================================================ Export
 async function fehlerOk(n) {
@@ -1121,6 +1440,7 @@ $(".export").onclick = async (e) => {
   }
   if (was === "blog") return zeigeBlog();
   if (was === "paket") return exportPaket();
+  if (was === "fertig") return fertigAssistent();
 };
 
 const blogCache = {};
@@ -1210,7 +1530,7 @@ function zeigeVerlauf() {
     standSichern("Vor dem Wiederherstellen");
     const alt = JSON.parse(liste[Number(b.dataset.k)].json);
     Object.keys(n).forEach((k) => delete n[k]);
-    Object.assign(n, alt);
+    Object.assign(n, alt, { geaendert: Date.now() });
     speichern();
     modalZu();
     alles();
@@ -1342,6 +1662,7 @@ $("#plan-datei").onchange = async (e) => {
     localStorage.setItem("ep_plan_info_v1", JSON.stringify({ datei: f.name, zeit: Date.now() }));
     renderPlan();
     toast("Jahresplan importiert");
+    if (A.ordner()) planTeilen().catch(() => {});
   } catch (err) {
     toast(err.message || "Die Datei konnte nicht gelesen werden.", true);
   }
@@ -1403,7 +1724,72 @@ $("#bild-holen").onclick = async () => {
 $("#bild-link").onkeydown = (e) => e.key === "Enter" && $("#bild-holen").click();
 
 // ============================================================ Einstellungen
+function renderZusammenarbeit() {
+  $("#profil-name").value = ich();
+  const o = A.ordner();
+  $("#ordner-pfad").textContent = o || "– noch keiner (nur dieser Computer) –";
+  $("#ordner-weg").hidden = !o;
+  $("#ordner-waehlen").textContent = o ? "Anderen Ordner wählen …" : "Ordner wählen …";
+  if (!A.kannOrdner()) $("#ordner-status").innerHTML = `<p class="hinweis">Der gemeinsame Ordner funktioniert nur in der installierten App.</p>`;
+  else if (o) $("#ordner-status").innerHTML = serverOk === false ? `<span class="ck err">✕ Server gerade nicht erreichbar</span>` : `<span class="ck ok">✓ Verbunden${zuletztAbgeglichen ? " – zuletzt abgeglichen " + new Date(zuletztAbgeglichen).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" }) : ""}</span>`;
+  else $("#ordner-status").innerHTML = "";
+  const s = lesen("ep_sicherung_v1", null);
+  $("#sicherung-info").textContent = s ? `Letzte automatische Sicherung: ${new Date(s.zeit).toLocaleString("de-AT", { dateStyle: "medium", timeStyle: "short" })}` : "";
+  $("#wer-bin-ich").textContent = ich() ? "👤 " + ich() : "";
+}
+$("#profil-name").onchange = (e) => {
+  const name = e.target.value.trim().slice(0, 30);
+  localStorage.setItem(KEY_PROFIL, JSON.stringify({ name }));
+  renderZusammenarbeit();
+  renderListe();
+  toast(name ? `Angemeldet als ${name}` : "Name entfernt");
+};
+async function ordnerVerbinden(pfad) {
+  $("#ordner-status").innerHTML = laedt("Verbinde mit dem Ordner …");
+  try {
+    await A.ordnerEinrichten(pfad);
+    const vorhanden = await A.alleNewsletter(pfad);
+    A.setzeOrdner(pfad);
+    // Unverändertes Beispiel weglassen, wenn auf dem Server schon Newsletter liegen
+    if (vorhanden.length) {
+      db.newsletter = db.newsletter.filter((n) => !(n.beispiel && n.beispiel === n.geaendert));
+      if (!db.newsletter.some((n) => n.id === db.aktiv)) db.aktiv = vorhanden[0].id;
+    }
+    // Beim ersten Verbinden: eigene Newsletter hochladen (alles als „geändert“ markieren, was es dort noch nicht gibt)
+    const synced = lesen(KEY_SYNC, {});
+    db.newsletter.forEach((n) => {
+      if (!vorhanden.some((r) => r.id === n.id)) synced[n.id] = 0;
+    });
+    localStorage.setItem(KEY_SYNC, JSON.stringify(synced));
+    await abgleich();
+    renderZusammenarbeit();
+    alles();
+    toast(`Verbunden – ${vorhanden.length} Newsletter auf dem Server gefunden`, true);
+  } catch (err) {
+    $("#ordner-status").innerHTML = `<span class="ck err">✕ Ordner nicht nutzbar: ${esc(err.message || String(err))}</span>`;
+  }
+}
+$("#ordner-waehlen").onclick = async () => {
+  if (!A.kannOrdner()) return toast("Nur in der installierten App möglich");
+  if (!ich()) {
+    $("#profil-name").focus();
+    return toast("Bitte zuerst oben Ihren Namen eintragen");
+  }
+  const pfad = await A.ordnerWaehlen();
+  if (pfad) ordnerVerbinden(pfad);
+};
+$("#ordner-weg").onclick = async () => {
+  if (!(await frage("Vom gemeinsamen Ordner trennen?\nDie Newsletter bleiben auf diesem Computer und auf dem Server erhalten.", "Trennen"))) return;
+  if (eigeneSperre) await A.sperreLoesen(eigeneSperre.id).catch(() => {});
+  eigeneSperre = null;
+  A.setzeOrdner("");
+  syncStatus("");
+  renderZusammenarbeit();
+  alles();
+};
+
 function renderEinstellungen() {
+  renderZusammenarbeit();
   const e = KI.einstellungen();
   $("#gem-key").value = e.schluessel || "";
   renderModellAuswahl();
@@ -1478,6 +1864,7 @@ function sicherungLaden(text) {
   const d = JSON.parse(text);
   const daten = d.db || d;
   if (!Array.isArray(daten.newsletter)) throw new Error("Das ist keine Sicherung des Newsletter Studios.");
+  daten.newsletter.forEach((n) => (n.geaendert = Date.now()));
   db = daten;
   if (d.plan) localStorage.setItem(KEY_PLAN, JSON.stringify(d.plan));
   if (d.streams) localStorage.setItem(KEY_STREAMS, JSON.stringify(d.streams));
@@ -1582,8 +1969,21 @@ function alles() {
   setTimeout(() => updatePruefen(false), 2500);
 })();
 if (!inApp()) $("#bild-hinweis").hidden = false;
+$("#wer-bin-ich").textContent = ich() ? "👤 " + ich() : "";
 alles();
 faelligHinweis();
+if (A.ordner()) setTimeout(abgleich, 800);
+// Tägliche Sicherung in Dokumente/Newsletter-Studio-Sicherungen (eine Datei pro Wochentag)
+async function taeglichSichern() {
+  const s = lesen("ep_sicherung_v1", null);
+  if (s && s.tag === heuteIso()) return;
+  try {
+    const ordner = await A.taeglicheSicherung(sicherung());
+    if (ordner) localStorage.setItem("ep_sicherung_v1", JSON.stringify({ tag: heuteIso(), zeit: Date.now(), ordner }));
+  } catch (e) {}
+}
+setTimeout(taeglichSichern, 5000);
+setInterval(taeglichSichern, 60 * 60 * 1000);
 // Einmalig nach dem Update: im Hintergrund die schnellste Gemini-Verbindung suchen
 if (KI.istBereit() && !KI.einstellungen().diagnose) {
   setTimeout(async () => {

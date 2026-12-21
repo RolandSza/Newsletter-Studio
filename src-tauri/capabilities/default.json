@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Rechte f\u00fcr das Hauptfenster",
+  "description": "Rechte für das Hauptfenster",
   "windows": [
     "main"
   ],
@@ -38,6 +38,12 @@
         },
         {
           "path": "$DOWNLOAD/**"
+        },
+        {
+          "path": "/Volumes/**"
+        },
+        {
+          "path": "**"
         }
       ]
     },
@@ -55,6 +61,12 @@
         },
         {
           "path": "$DOWNLOAD/**"
+        },
+        {
+          "path": "/Volumes/**"
+        },
+        {
+          "path": "**"
         }
       ]
     },
@@ -72,6 +84,12 @@
         },
         {
           "path": "$DOWNLOAD/**"
+        },
+        {
+          "path": "/Volumes/**"
+        },
+        {
+          "path": "**"
         }
       ]
     },
@@ -89,6 +107,12 @@
         },
         {
           "path": "$DOWNLOAD/**"
+        },
+        {
+          "path": "/Volumes/**"
+        },
+        {
+          "path": "**"
         }
       ]
     },
@@ -106,6 +130,35 @@
         },
         {
           "path": "$DOWNLOAD/**"
+        },
+        {
+          "path": "/Volumes/**"
+        },
+        {
+          "path": "**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read-dir",
+      "allow": [
+        {
+          "path": "$HOME/**"
+        },
+        {
+          "path": "$DOCUMENT/**"
+        },
+        {
+          "path": "$DESKTOP/**"
+        },
+        {
+          "path": "$DOWNLOAD/**"
+        },
+        {
+          "path": "/Volumes/**"
+        },
+        {
+          "path": "**"
         }
       ]
     }

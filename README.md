@@ -49,3 +49,10 @@ Benötigte Secrets im Repository: `TAURI_SIGNING_PRIVATE_KEY` und `TAURI_SIGNING
 GitHub → Actions → „App bauen und veröffentlichen“ → Run workflow → Auswahl:
 - **Nur Windows**: schnell, zum Testen. Die Mac-App bleibt auf ihrer Version.
 - **Mac und Windows**: fertige Version für alle – dafür immer eine neue Versionsnummer verwenden.
+
+## Version 0.3.0
+- Zusammenarbeit über einen gemeinsamen Ordner auf dem Firmen-Server: Newsletter, Jahresplan und eigene Bilder für alle; Anmelden mit Namen; „Meine / Alle“; Hinweis „… arbeitet gerade daran“ (nur Ansehen, „Trotzdem bearbeiten“ möglich); offline weiterarbeiten, Abgleich später
+- Tägliche automatische Sicherung in Dokumente/Newsletter-Studio-Sicherungen
+- Schrittleiste und „Was fehlt noch?“ mit Sprung zur Stelle, ?-Erklärungen, Meldung bei Bildern, die nicht laden, und ohne Internet
+- „Fertig & exportieren“: Prüfung, Checkliste, Export, SuperMailer-Anleitung, Status setzen
+- KI: Diagnose testet auch das zweitneueste Flash, Fehler 400 → ohne Denk-Einstellung; weniger erfundene Fakten bei „Text aus Stichpunkten“

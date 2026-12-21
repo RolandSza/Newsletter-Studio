@@ -23,7 +23,7 @@
     <button class="tab" data-view="bilder">Bilder</button>
     <button class="tab" data-view="einstellungen">Einstellungen</button>
   </nav>
-  <div class="top-right"><span id="save-state" class="muted">Gespeichert</span></div>
+  <div class="top-right"><span id="sync-state" class="sync" hidden></span><span id="wer-bin-ich" class="wer" title="Angemeldet als – ändern unter Einstellungen"></span><span id="save-state" class="muted">Gespeichert</span></div>
 </header>
 <div id="faellig-bar" class="faellig-bar" hidden></div>
 
@@ -32,6 +32,7 @@
   <aside class="liste">
     <button id="btn-neu" class="btn btn-primary btn-block">+ Neuer Newsletter</button>
     <input id="suche" class="suche" type="search" placeholder="Suchen …">
+    <div class="seg liste-filter" id="liste-filter" hidden><button class="seg-btn active" data-f="alle">Alle</button><button class="seg-btn" data-f="meine">Meine</button></div>
     <div id="nl-liste" class="nl-liste"></div>
   </aside>
 
@@ -63,7 +64,8 @@
       <div class="ki-body" id="ki-body"></div>
     </aside>
     <div class="export">
-      <button class="btn btn-primary" data-copy="paket" title="Alle Dateien in einen Ordner speichern">Export-Paket</button>
+      <button class="btn btn-primary" data-copy="fertig" title="Prüfen, kontrollieren und exportieren – Schritt für Schritt">Fertig &amp; exportieren ›</button>
+      <button class="btn" data-copy="paket" title="Alle Dateien in einen Ordner speichern">Export-Paket</button>
       <button class="btn" data-copy="html">HTML kopieren</button>
       <button class="btn" data-copy="text">Textversion</button>
       <button class="btn" data-copy="ga">Betreff &amp; GA</button>
@@ -139,6 +141,17 @@
       </details>
     </div>
     <div class="card">
+      <h3>👥 Zusammenarbeit</h3>
+      <p class="muted">Mit einem gemeinsamen Ordner auf dem Server sehen alle dieselben Newsletter, den Jahresplan und die eigenen Bilder. Ohne Ordner bleibt alles nur auf diesem Computer.</p>
+      <div class="feld"><label>Ihr Name</label><input id="profil-name" placeholder="z. B. Roland" maxlength="30"><span class="hilfe">Wird bei den Newslettern angezeigt („zuletzt: Roland“) – ein Passwort ist nicht nötig.</span></div>
+      <div class="feld"><label>Gemeinsamer Ordner</label>
+        <div class="ordner-zeile"><code id="ordner-pfad">– noch keiner –</code></div>
+        <div class="row-btns" style="margin-top:6px"><button class="btn btn-primary btn-klein" id="ordner-waehlen">Ordner wählen …</button><button class="btn-text gefahr" id="ordner-weg" hidden>Trennen</button></div>
+        <span class="hilfe">Den Ordner auf dem Firmen-Server wählen, den alle nutzen (Windows: im Explorer unter „Dieser PC“ beim Netzlaufwerk). Am Mac zuerst im Finder „Gehe zu → Mit Server verbinden“, dann denselben Ordner wählen.</span>
+      </div>
+      <div id="ordner-status"></div>
+    </div>
+    <div class="card">
       <h3>Programm</h3>
       <p>Version <strong id="app-version">–</strong></p>
       <div class="row-btns"><button id="btn-update" class="btn">Nach Updates suchen</button><button id="btn-intro" class="btn">Kurzanleitung anzeigen</button></div>
@@ -146,7 +159,8 @@
     </div>
     <div class="card">
       <h3>Daten sichern</h3>
-      <p class="muted">Alle Newsletter, der Jahresplan und die eigenen Bilder werden automatisch auf diesem Computer gespeichert. Mit einer Sicherungsdatei lassen sie sich auf einen anderen Computer übertragen.</p>
+      <p class="muted">Alles wird automatisch gespeichert. Zusätzlich legt die App jeden Tag eine Sicherung im Ordner <strong>Dokumente → Newsletter-Studio-Sicherungen</strong> an (eine Datei pro Wochentag). Hier können Sie auch von Hand sichern oder eine Sicherung öffnen.</p>
+      <p class="hilfe" id="sicherung-info"></p>
       <div class="row-btns">
         <button id="btn-backup" class="btn">Sicherung speichern</button>
         <button id="btn-restore" class="btn">Sicherung öffnen</button>

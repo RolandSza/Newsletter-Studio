@@ -351,3 +351,44 @@ h4.gruppe:first-of-type { margin-top: 4px; }
 .diag th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--linie); }
 .diag td { padding: 5px 6px; border-bottom: 1px solid #f1ece4; }
 .diag td.ok { color: var(--ok); font-weight: 600; } .diag td.nein { color: var(--rot); }
+
+/* ---------- Version 0.3 ---------- */
+.top-right { display: flex; align-items: center; gap: 14px; }
+.sync { font-size: 11.5px; font-weight: 600; }
+.sync.ok { color: var(--ok); } .sync.fehler { color: var(--rot); }
+.wer { font-size: 12px; color: var(--text2); font-weight: 600; }
+.liste-filter { width: 100%; } .liste-filter .seg-btn { flex: 1; }
+.nl-wer { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.nl-wer .rot { color: var(--rot); font-weight: 600; }
+.sperr-hinweis { background: #fff3dc; border: 1px solid #f0dfb3; padding: 10px 12px; margin-bottom: 12px; border-radius: 8px 0 10px 0; font-size: 12.5px; color: #6b5200; }
+#editor.gesperrt .sektion, #editor.gesperrt .schritte-leiste, #editor.gesperrt .fehlt { pointer-events: none; opacity: .55; user-select: none; }
+.ordner-zeile code { display: block; background: var(--beige-hell); border: 1px solid var(--linie); padding: 7px 9px; border-radius: 6px; font-size: 12px; word-break: break-all; }
+/* Fortschritt */
+.schritte-leiste { display: flex; gap: 4px; margin-bottom: 8px; }
+.schritt { flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--muted); background: #fff; border: 1px solid var(--linie); padding: 5px 6px; border-radius: 6px 0 8px 0; white-space: nowrap; overflow: hidden; }
+.schritt b { flex: none; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; background: var(--beige); color: var(--muted); }
+.schritt.fertig { color: var(--ok); border-color: #cfe6d7; background: #f6fbf7; }
+.schritt.fertig b { background: var(--ok); color: #fff; }
+.schritt.jetzt { color: var(--rot); border-color: #ecc9cf; background: #fffafa; }
+.schritt.jetzt b { background: var(--rot); color: #fff; }
+.fehlt { background: #fff; border: 1px solid var(--linie); border-left: 3px solid var(--rot); border-radius: 0 0 10px 0; padding: 8px 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 2px; }
+.fehlt-kopf { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; font-weight: 700; color: var(--muted); margin-bottom: 2px; }
+.fehlt-punkt { border: 0; background: none; text-align: left; padding: 3px 4px; cursor: pointer; color: var(--text2); font-size: 12.5px; border-radius: 4px; }
+.fehlt-punkt:hover { background: #fdf4f5; color: var(--rot); }
+.fehlt.bereit { border-left-color: var(--ok); flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; color: var(--ok); font-weight: 600; font-size: 12.5px; }
+/* ?-Hilfen */
+.info { position: relative; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: var(--beige); color: var(--muted); font-size: 10px; font-weight: 700; cursor: help; margin-left: 3px; vertical-align: 1px; }
+.info:hover, .info:focus { background: var(--rot); color: #fff; outline: none; }
+.info:hover::after, .info:focus::after { content: attr(data-tip); position: absolute; left: -8px; top: 21px; width: 260px; background: var(--text); color: #fff; font-weight: 400; font-size: 12px; line-height: 1.45; padding: 8px 10px; border-radius: 6px 0 8px 0; z-index: 30; box-shadow: 0 4px 14px rgba(0,0,0,.18); white-space: normal; text-transform: none; letter-spacing: 0; }
+/* kaputte Bilder */
+.foto-thumb.kaputt { position: relative; background-image: none !important; border-color: var(--rot); }
+.foto-thumb.kaputt::after { content: "Bild nicht gefunden"; position: absolute; inset: 0; display: grid; place-items: center; text-align: center; font-size: 10.5px; font-weight: 700; color: var(--rot); padding: 4px; }
+/* Fertig-Assistent */
+.assist section { border-bottom: 1px solid var(--linie); padding: 4px 0 14px; margin-bottom: 12px; }
+.assist section:last-child { border-bottom: 0; margin-bottom: 0; }
+.assist h4 { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; font-size: 14px; }
+.assist h4 b { width: 22px; height: 22px; border-radius: 50%; background: var(--rot); color: #fff; display: grid; place-items: center; font-size: 12px; }
+.assist-knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.assist-knoepfe .btn { text-align: left; white-space: normal; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.assist-knoepfe .btn span { font-weight: 400; font-size: 11.5px; opacity: .85; }
+.chip.an { background: var(--rot); border-color: var(--rot); color: #fff; }
