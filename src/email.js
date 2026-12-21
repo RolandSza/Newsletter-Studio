@@ -398,6 +398,60 @@ const RENDER = {
   farbflaeche: bFarbflaeche,
 };
 
+// ---------- Bewertung & Fußzeile ----------
+// Ohne nl.fuss: exakt die freigegebene Fußzeile. Mit nl.fuss (aus den Einstellungen der App): bearbeitbar.
+function bewertungHtml(nl) {
+  if (!nl.bewertung) return "";
+  const link = esc(nl.bewertungLink || FIRMA.bewertung);
+  return `
+        <!-- Bewertung -->
+        <tr>
+          <td style="PADDING-BOTTOM: 0px; PADDING-TOP: 26px; PADDING-LEFT: 0px; PADDING-RIGHT: 0px" align="center">
+            <table role="presentation" style="MAX-WIDTH: 420px" cellspacing="0" cellpadding="0" width="100%" border="0">
+              <tr>
+                <td style="BORDER: #e8e2d9 1px solid; BACKGROUND: #ffffff; PADDING-BOTTOM: 24px; PADDING-TOP: 22px; PADDING-LEFT: 24px; PADDING-RIGHT: 24px; border-radius: 10px 0 12px 0" align="center" bgcolor="#ffffff">
+                  <p style="FONT-SIZE: 22px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #e0a33a; MARGIN: 0px 0px 6px; LINE-HEIGHT: 24px; letter-spacing: 4px">&#9733;&#9733;&#9733;&#9733;&#9733;</p>
+                  <p class="serif" style="FONT-SIZE: 19px; FONT-FAMILY: Georgia,'Times New Roman',serif; COLOR: #2b2b2b; MARGIN: 0px 0px 6px; LINE-HEIGHT: 25px">Zufrieden mit Europack?</p>
+                  <p style="FONT-SIZE: 14px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #6b6b6b; MARGIN: 0px 0px 16px; LINE-HEIGHT: 21px">Ihre Bewertung auf Google hilft anderen Betrieben bei der Wahl &#8211; und uns, noch besser zu werden.</p>
+                  <!--[if mso]>
+                  <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${link}" style="height:42px;v-text-anchor:middle;width:230px;" arcsize="50%" strokecolor="#2b2b2b" fillcolor="#2b2b2b"><w:anchorlock/><center style="color:#ffffff;font-family:Arial,sans-serif;font-size:14px;font-weight:bold;">&#9733; Jetzt bewerten</center></v:roundrect>
+                  <![endif]--><!--[if !mso]><!--><a style="FONT-SIZE: 14px; TEXT-DECORATION: none; FONT-FAMILY: Arial,Helvetica,sans-serif; BACKGROUND: #2b2b2b; FONT-WEIGHT: bold; COLOR: #ffffff; DISPLAY: inline-block; LINE-HEIGHT: 42px; PADDING-LEFT: 26px; PADDING-RIGHT: 28px; border-radius: 21px" href="${link}" target="_blank"><span style="COLOR: #e0a33a">&#9733;</span>&nbsp; Jetzt auf Google bewerten</a><!--<![endif]-->
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>`;
+}
+const RECHT = `<a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="https://www.europack-world.com/Informationen/Impressum/" target="_blank">Impressum</a> &nbsp;·&nbsp; <a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="https://www.europack-world.com/Informationen/Datenschutz/" target="_blank">Datenschutz</a> &nbsp;·&nbsp; <a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="mailto:office@europack.at?subject=Newsletter%20abmelden">Newsletter abbestellen</a>`;
+function fussHtml(nl) {
+  const f = nl.fuss;
+  if (!f) {
+    return `        <!-- Vertrauenszeile -->
+        <tr>
+          <td class="p" style="FONT-SIZE: 13px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #8a7c6b; PADDING-BOTTOM: 6px; PADDING-TOP: 22px; PADDING-LEFT: 24px; LINE-HEIGHT: 20px; PADDING-RIGHT: 24px" align="center">Verpackungen aus Oberösterreich seit 1999 &nbsp;·&nbsp; Lieferung nach Österreich und Deutschland</td>
+        </tr>${bewertungHtml(nl)}
+        <!-- Fußzeile -->
+        <tr>
+          <td class="p" style="FONT-SIZE: 12px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #9a8f82; PADDING-BOTTOM: 0px; PADDING-TOP: 10px; PADDING-LEFT: 24px; LINE-HEIGHT: 19px; PADDING-RIGHT: 24px" align="center">EP Verpackungs GmbH · Linzerstraße 30a · 4650 Edt bei Lambach · Österreich<br><a style="TEXT-DECORATION: none; COLOR: #9a8f82" href="https://www.europack-world.com/" target="_blank">www.europack-world.com</a><br><br>${RECHT}</td>
+        </tr>`;
+  }
+  const zeile = String(f.zeile || "").trim();
+  const firma = String(f.firma || "").trim();
+  return `${bewertungHtml(nl)}${
+    zeile
+      ? `
+        <!-- Zusatzzeile -->
+        <tr>
+          <td class="p" style="FONT-SIZE: 13px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #8a7c6b; PADDING-BOTTOM: 0px; PADDING-TOP: 24px; PADDING-LEFT: 24px; LINE-HEIGHT: 20px; PADDING-RIGHT: 24px" align="center">${inline(zeile)}</td>
+        </tr>`
+      : ""
+  }
+        <!-- Fußzeile -->
+        <tr>
+          <td class="p" style="FONT-SIZE: 12px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #9a8f82; PADDING-BOTTOM: 0px; PADDING-TOP: ${zeile ? 10 : 24}px; PADDING-LEFT: 24px; LINE-HEIGHT: 19px; PADDING-RIGHT: 24px" align="center">${firma ? esc(firma) + "<br>" : ""}${f.webseite !== false ? `<a style="TEXT-DECORATION: none; COLOR: #9a8f82" href="https://www.europack-world.com/" target="_blank">www.europack-world.com</a><br>` : ""}<br>${RECHT}</td>
+        </tr>`;
+}
+
 export function buildEmail(nl, opt = {}) {
   const bl = (nl.bausteine || []).filter((b) => b.aktiv !== false);
   const body = bl
@@ -501,24 +555,7 @@ ${body}
             </table>
           </td>
         </tr>
-        <!-- Vertrauenszeile -->
-        <tr>
-          <td class="p" style="FONT-SIZE: 13px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #8a7c6b; PADDING-BOTTOM: 6px; PADDING-TOP: 22px; PADDING-LEFT: 24px; LINE-HEIGHT: 20px; PADDING-RIGHT: 24px" align="center">Verpackungen aus Oberösterreich seit 1999 &nbsp;·&nbsp; Lieferung nach Österreich und Deutschland</td>
-        </tr>${
-          nl.bewertung
-            ? `
-        <!-- Bewertung -->
-        <tr>
-          <td style="PADDING-BOTTOM: 4px; PADDING-TOP: 12px; PADDING-LEFT: 24px; PADDING-RIGHT: 24px" align="center">
-            <a style="FONT-SIZE: 13px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #6b6b6b; TEXT-DECORATION: none; LINE-HEIGHT: 20px" href="${esc(nl.bewertungLink || FIRMA.bewertung)}" target="_blank"><span style="COLOR: #d99a2b; FONT-SIZE: 14px; letter-spacing: 1px">&#9733;&#9733;&#9733;&#9733;&#9733;</span>&nbsp; Zufrieden mit uns? <span style="COLOR: #cf0a2c; TEXT-DECORATION: underline">Bewerten Sie Europack auf Google</span></a>
-          </td>
-        </tr>`
-            : ""
-        }
-        <!-- Fußzeile -->
-        <tr>
-          <td class="p" style="FONT-SIZE: 12px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #9a8f82; PADDING-BOTTOM: 0px; PADDING-TOP: 10px; PADDING-LEFT: 24px; LINE-HEIGHT: 19px; PADDING-RIGHT: 24px" align="center">EP Verpackungs GmbH · Linzerstraße 30a · 4650 Edt bei Lambach · Österreich<br><a style="TEXT-DECORATION: none; COLOR: #9a8f82" href="https://www.europack-world.com/" target="_blank">www.europack-world.com</a><br><br><a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="https://www.europack-world.com/Informationen/Impressum/" target="_blank">Impressum</a> &nbsp;·&nbsp; <a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="https://www.europack-world.com/Informationen/Datenschutz/" target="_blank">Datenschutz</a> &nbsp;·&nbsp; <a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="mailto:office@europack.at?subject=Newsletter%20abmelden">Newsletter abbestellen</a></td>
-        </tr>
+${fussHtml(nl)}
       </table>
     </td>
   </tr>
@@ -591,11 +628,12 @@ export function buildText(nl) {
       // Bilder erscheinen in der Textversion nicht
     }
   }
+  const f = nl.fuss;
   L.push(
     "---",
-    "Verpackungen aus Oberösterreich seit 1999 · Lieferung nach Österreich und Deutschland",
-    "EP Verpackungs GmbH · Linzerstraße 30a · 4650 Edt bei Lambach · Österreich",
-    "www.europack-world.com",
+    ...(f ? (f.zeile ? [f.zeile] : []) : ["Verpackungen aus Oberösterreich seit 1999 · Lieferung nach Österreich und Deutschland"]),
+    ...(f ? (f.firma ? [f.firma] : []) : ["EP Verpackungs GmbH · Linzerstraße 30a · 4650 Edt bei Lambach · Österreich"]),
+    ...(!f || f.webseite !== false ? ["www.europack-world.com"] : []),
     ...(nl.bewertung ? ["", `Zufrieden mit uns? Bewerten Sie Europack auf Google: ${nl.bewertungLink || FIRMA.bewertung}`] : []),
     "",
     `Impressum: ${FIRMA.impressum}`,

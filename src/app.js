@@ -1,4 +1,4 @@
-import { buildEmail, buildText, gaTags, esc } from "./email.js";
+import { buildEmail as baueEmail, buildText as baueText, gaTags, esc } from "./email.js";
 import { runChecks, pruefeBilder } from "./checks.js";
 import { BAUSTEINE, GRUPPEN, VORLAGEN, neuerBaustein } from "./vorlagen.js";
 import * as KI from "./gemini.js";
@@ -37,7 +37,15 @@ const lesen = (k, d) => {
   }
 };
 const ich = () => lesen(KEY_PROFIL, {}).name || "";
-const standards = () => ({ webLink: "", bewertungLink: "https://maps.google.com/?cid=13828383513415045324", ...lesen(KEY_STANDARDS, {}) });
+const FUSS_STANDARD = { zeile: "", firma: "EP Verpackungs GmbH · Linzerstraße 30a · 4650 Edt bei Lambach · Österreich", webseite: true };
+const standards = () => {
+  const s = lesen(KEY_STANDARDS, {});
+  return { webLink: "", bewertungLink: "https://maps.google.com/?cid=13828383513415045324", bewertungStandard: true, ...s, fuss: { ...FUSS_STANDARD, ...(s.fuss || {}) } };
+};
+// Fußzeile kommt immer aus den Einstellungen (für alle Newsletter gleich)
+const mitFuss = (n) => ({ ...n, fuss: standards().fuss });
+const buildEmail = (n, opt) => baueEmail(mitFuss(n), opt);
+const buildText = (n) => baueText(mitFuss(n));
 let db = laden();
 let offen = new Set();
 let zuletztOffen = null;
@@ -82,7 +90,7 @@ function ausVorlage(id) {
     kopf: { art: "standard", url: "", alt: "", link: "" },
     webversion: true,
     webLink: standards().webLink,
-    bewertung: true,
+    bewertung: standards().bewertungStandard !== false,
     bewertungLink: standards().bewertungLink,
     erstelltVon: ich(),
     geaendert: Date.now(),
@@ -345,6 +353,11 @@ async function gemeinsameDaten() {
     localStorage.setItem("ep_plan_zeit_v1", String(jp.zeit));
     if ($("#view-plan").classList.contains("active")) renderPlan();
   } else if (!jp && lesen(KEY_PLAN, null)) await planTeilen();
+  // Newsletter-Standards (Fußzeile, Links): neueste Fassung gilt für alle
+  const rs = await A.liesGemeinsam("standards");
+  const ls = lesen(KEY_STANDARDS, null);
+  if (rs && (!ls || (rs.zeit || 0) > (ls.zeit || 0))) localStorage.setItem(KEY_STANDARDS, JSON.stringify(rs));
+  else if (ls && ls.zeit && (!rs || ls.zeit > (rs.zeit || 0))) await A.schreibeGemeinsam("standards", ls);
   // eigene Vorlagen: zusammenführen (gelöschte bleiben als Grabstein)
   const rv = (await A.liesGemeinsam("vorlagen"))?.vorlagen || [];
   const lv = lesen(KEY_VORLAGEN, []);
@@ -787,7 +800,8 @@ function renderEditor() {
         <div class="zwei">${feld("Alt-Text", "kopf.alt", n.kopf.alt, { ph: "z. B. Europack auf der Messe 2027" })}${feld("Link beim Klick (optional)", "kopf.link", n.kopf.link)}</div>` : ""}
       ${check("Oben „Im Browser ansehen“ anzeigen (falls die Mail falsch dargestellt wird)", "webversion", n.webversion)}
       ${n.webversion ? feld("Link zur Web-Version", "webLink", n.webLink, { ph: "Platzhalter aus SuperMailer oder Link", info: "Hier den Platzhalter für die Online-/Web-Version aus SuperMailer eintragen (dort unter Platzhalter/Links) – oder den Link zum Blog-Beitrag dieses Newsletters. Den Standard dafür legen Sie unter Einstellungen fest." }) : ""}
-      ${check("Unten „Bewerten Sie Europack auf Google“ anzeigen", "bewertung", n.bewertung)}
+      ${check("Unten Bewertungs-Kasten „Zufrieden mit Europack?“ mit Google-Button anzeigen", "bewertung", n.bewertung)}
+      <div class="hilfe" style="margin-top:6px">Die Fußzeile (Adresse, Zusatzzeile) gilt für alle Newsletter – <a href="#" data-act="zur-fusszeile">unter Einstellungen bearbeiten</a>.</div>
     </div>
     <div class="sektion">
       <h3>4 · Inhalt <span class="h3-tipp">Baustein anklicken zum Bearbeiten – oder direkt in der Vorschau</span></h3>
@@ -896,6 +910,7 @@ $("#editor").addEventListener("click", async (e) => {
     case "plus": return bausteinAuswahl();
     case "trotzdem": trotzdem.add(n.id); return renderEditor();
     case "vorlage": return alsVorlageSpeichern();
+    case "zur-fusszeile": e.preventDefault(); zeigeTab("einstellungen"); return setTimeout(() => $("#fuss-zeile").scrollIntoView({ behavior: "smooth", block: "center" }), 80);
     case "ki-stichpunkte": return kiStichpunkte(i);
     case "shop-holen": return shopHolen(el);
     case "bibliothek": return bibliothekWaehlen(el.dataset.pfad, !!el.dataset.gross);
@@ -1646,7 +1661,7 @@ async function exportPaket() {
   modal("Export-Paket", laedt("Dateien werden erstellt …"));
   try {
     const blog = await blogErzeugen(n, !blogCache[n.id]).catch(() => KI.blogOhneKI(n));
-    const dateien = await paketDateien(n, blog);
+    const dateien = await paketDateien(mitFuss(n), blog);
     modalZu();
     const ziel = await speichereOrdner(n, dateien);
     if (!ziel) return;
@@ -1978,11 +1993,26 @@ function renderStandards() {
   const st = standards();
   $("#std-web").value = st.webLink;
   $("#std-bewertung").value = st.bewertungLink;
+  $("#std-bewertung-an").checked = st.bewertungStandard !== false;
+  $("#fuss-zeile").value = st.fuss.zeile;
+  $("#fuss-firma").value = st.fuss.firma;
+  $("#fuss-web").checked = st.fuss.webseite !== false;
 }
-["std-web", "std-bewertung"].forEach(
+["std-web", "std-bewertung", "std-bewertung-an", "fuss-zeile", "fuss-firma", "fuss-web"].forEach(
   (id) =>
     ($("#" + id).onchange = () => {
-      localStorage.setItem(KEY_STANDARDS, JSON.stringify({ webLink: $("#std-web").value.trim(), bewertungLink: $("#std-bewertung").value.trim() || standards().bewertungLink }));
+      localStorage.setItem(
+        KEY_STANDARDS,
+        JSON.stringify({
+          zeit: Date.now(),
+          webLink: $("#std-web").value.trim(),
+          bewertungLink: $("#std-bewertung").value.trim() || "https://maps.google.com/?cid=13828383513415045324",
+          bewertungStandard: $("#std-bewertung-an").checked,
+          fuss: { zeile: $("#fuss-zeile").value.trim(), firma: $("#fuss-firma").value.trim(), webseite: $("#fuss-web").checked },
+        })
+      );
+      renderVorschau();
+      abgleichBald(500);
       // Newsletter, die noch keinen Link haben, bekommen den neuen Standard
       const st = standards();
       db.newsletter.forEach((n) => {

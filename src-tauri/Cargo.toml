@@ -1,6 +1,6 @@
 [package]
 name = "europack-newsletter-studio"
-version = "0.5.0"
+version = "0.5.1"
 description = "Europack Newsletter Studio"
 authors = ["EP Verpackungs GmbH"]
 edition = "2021"

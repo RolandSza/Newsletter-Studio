@@ -45,11 +45,11 @@ import { neuerBaustein as nb } from "../src/vorlagen.js";
 test("Extras: Web-Version oben, Banner, Google-Bewertung erscheinen nur, wenn eingeschaltet", () => {
   const basis = { titel: "T", versand: "2027-03-10", betreff: "B", preheader: "P", bausteine: [{ ...nb("einleitung"), ueberschrift: "Ü", text: "x" }] };
   const ohne = buildEmail(basis);
-  assert.ok(!ohne.includes("Im Browser ansehen") && !ohne.includes("<!-- Banner -->") && !ohne.includes("Bewerten Sie Europack"));
+  assert.ok(!ohne.includes("Im Browser ansehen") && !ohne.includes("<!-- Banner -->") && !ohne.includes("Zufrieden mit Europack"));
   const mit = buildEmail({ ...basis, webversion: true, webLink: "https://beispiel.at/web", bewertung: true, kopf: { art: "banner", url: "https://beispiel.at/b.jpg", alt: "Messe" } });
   assert.ok(mit.includes("Im Browser ansehen") && mit.includes("https://beispiel.at/web") && mit.includes("Newsletter März 2027"));
   assert.ok(mit.includes("<!-- Banner -->") && mit.includes('alt="Messe"'));
-  assert.ok(mit.includes("Bewerten Sie Europack auf Google") && mit.includes("maps.google.com/?cid="));
+  assert.ok(mit.includes("Zufrieden mit Europack?") && mit.includes("Jetzt auf Google bewerten") && mit.includes("maps.google.com/?cid=") && mit.includes("v:roundrect"));
   const txt = buildText({ ...basis, webversion: true, webLink: "https://beispiel.at/web", bewertung: true });
   assert.ok(txt.includes("Im Browser ansehen: https://beispiel.at/web") && txt.includes("Bewerten Sie Europack auf Google"));
 });
@@ -62,4 +62,15 @@ test("Neue Bausteine: 3 Spalten, Farbfläche, Produkt rechts", () => {
   assert.ok(html.includes("<!-- Farbfläche -->") && html.includes("#cf0a2c") && html.includes("Jetzt entdecken") && html.includes("v:rect"));
   assert.ok(html.includes('dir="rtl"'));
   assert.equal(runChecks({ titel: "T", bausteine: [sp, ff, ff] }).some((c) => /Farbfläche/.test(c.msg)), true);
+});
+
+test("Fußzeile aus den Einstellungen: Zusatzzeile optional, Firma änderbar, Pflicht-Links bleiben", () => {
+  const basis = { titel: "T", bausteine: [{ ...nb("einleitung"), ueberschrift: "Ü", text: "x" }] };
+  const ohneZeile = buildEmail({ ...basis, fuss: { zeile: "", firma: "Europack GmbH · Musterstraße 1", webseite: false } });
+  assert.ok(!ohneZeile.includes("seit 1999") && ohneZeile.includes("Europack GmbH · Musterstraße 1") && !ohneZeile.includes(">www.europack-world.com<"));
+  assert.ok(ohneZeile.includes("Impressum") && ohneZeile.includes("Datenschutz") && ohneZeile.includes("Newsletter abbestellen"));
+  const mitZeile = buildEmail({ ...basis, fuss: { zeile: "Lieferung in die EU", firma: "X" } });
+  assert.ok(mitZeile.includes("Lieferung in die EU") && mitZeile.includes(">www.europack-world.com<"));
+  const txt = buildText({ ...basis, fuss: { zeile: "", firma: "X", webseite: true } });
+  assert.ok(!txt.includes("seit 1999") && txt.includes("www.europack-world.com"));
 });

@@ -73,3 +73,7 @@ GitHub → Actions → „App bauen und veröffentlichen“ → Run workflow →
 - Neue Bausteine: 3 Spalten (Bild, Titel, Text, Link) und Farbfläche (Beige oder Europack-Rot mit Button)
 - Produkt mit Text: Bild links oder rechts (am Handy immer oben); Großes Foto mit Bildunterschrift
 - Feinschliff: Handy-Darstellung der neuen Bausteine, Outlook-Buttons, zusätzliche Prüfungen
+
+## Version 0.5.1
+- Fußzeile unter Einstellungen → Newsletter-Standards bearbeitbar (Firmenzeile, optionale Zusatzzeile, Webseite an/aus) – gilt für alle Newsletter und wird über den gemeinsamen Ordner geteilt; doppelte Zeile „seit 1999 · Lieferung …“ standardmäßig entfernt
+- Neuer Bewertungs-Kasten: goldene Sterne, „Zufrieden mit Europack?“, dunkler runder Button „Jetzt auf Google bewerten“ (auch in Outlook); pro Newsletter und als Standard ein-/ausschaltbar
