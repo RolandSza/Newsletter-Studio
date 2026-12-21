@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Europack Newsletter Studio",
+  "version": "0.1.0",
+  "identifier": "at.europack.newsletterstudio",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Europack Newsletter Studio",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1180,
+        "minHeight": 720,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "createUpdaterArtifacts": true,
+    "category": "Productivity",
+    "shortDescription": "Newsletter für SuperMailer erstellen",
+    "copyright": "EP Verpackungs GmbH",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2MjZCNEI4OEQ1NkI2RDIKUldUU3RsYU51TFFtMWcxdjdaS0g1dEdXaFVjcUszZGMwVHQySnY3NFhxWVhscVFBekYxKzFsSEgK",
+      "endpoints": [
+        "https://github.com/RolandSza/Newsletter-Studio/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

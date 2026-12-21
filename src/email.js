@@ -1,0 +1,393 @@
+// Europack Newsletter Studio – E-Mail-Generator
+// Baut den Newsletter exakt nach der freigegebenen Vorlage (Weihnachten/Betriebsurlaub 2026).
+// Header, Footer, Farben, Schriften und Abstände sind fix. Nur die Bausteine in der Karte sind frei.
+
+export const FIRMA = {
+  name: "EP Verpackungs GmbH",
+  adresse: "Linzerstraße 30a · 4650 Edt bei Lambach · Österreich",
+  telefon: "+43 7245 21591",
+  telefonLink: "tel:+43724521591",
+  email: "office@europack.at",
+  shop: "https://www.europack-world.com/",
+  kataloge: "https://www.europack-world.com/Medien/Kataloge/",
+  impressum: "https://www.europack-world.com/Informationen/Impressum/",
+  datenschutz: "https://www.europack-world.com/Informationen/Datenschutz/",
+  abmelden: "mailto:office@europack.at?subject=Newsletter%20abmelden",
+  logo: "https://www.europack-world.com/media/b5/7f/8c/1797262969/finale%20logo.png?ts=1797262983",
+};
+
+const F = "FONT-FAMILY: Arial,Helvetica,sans-serif";
+const SERIF = "FONT-FAMILY: Georgia,'Times New Roman',serif";
+
+export function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// Text mit **fett**, Gedankenstrichen und geschützten Leerzeichen bei "ab 50 Stück" usw.
+export function inline(s) {
+  return esc(s)
+    .replace(/\*\*(.+?)\*\*/g, '<strong style="COLOR: #2b2b2b">$1</strong>')
+    .replace(/ – /g, " &#8211; ")
+    .replace(/(\d)–(\d)/g, "$1&#8211;$2")
+    .replace(/(\d)[ \u00a0](Stück|Wochen)/g, "$1&nbsp;$2")
+    .replace(/\bca\. (\d)/g, "ca.&nbsp;$1")
+    .replace(/\u00a0/g, "&nbsp;");
+}
+
+export function absaetze(text) {
+  return String(text ?? "")
+    .split(/\n\s*\n/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
+const p16 = (t, mb = 16) =>
+  `<p style="FONT-SIZE: 16px; ${F}; COLOR: #3d3d3d; MARGIN: 0px 0px ${mb}px; LINE-HEIGHT: 27px">${inline(t).replace(/\n/g, "<br>")}</p>`;
+
+function row(inner, pad = "PADDING-BOTTOM: 6px; PADDING-TOP: 10px") {
+  return `              <tr>
+                <td class="p" style="${pad}; PADDING-LEFT: 48px; PADDING-RIGHT: 48px">
+${inner}
+                </td>
+              </tr>`;
+}
+
+// ---------- Bausteine ----------
+
+function bFoto(b) {
+  if (!b.url) return "";
+  const img = `<img style="MAX-WIDTH: 552px; HEIGHT: auto; WIDTH: 100%; DISPLAY: block; border-radius: 8px 0 10px 0" alt="${esc(b.alt)}" src="${esc(b.url)}" width="552">`;
+  return `              <!-- Foto -->
+              <tr>
+                <td class="pi" style="PADDING-BOTTOM: 0px; PADDING-TOP: 24px; PADDING-LEFT: 24px; PADDING-RIGHT: 24px">${b.link ? `<a href="${esc(b.link)}" target="_blank">${img}</a>` : img}</td>
+              </tr>`;
+}
+
+function bFotos3(b) {
+  const items = (b.items || []).filter((i) => i.url).slice(0, 3);
+  if (!items.length) return "";
+  const rahmen = b.rahmen ? "BORDER: #e8e2d9 1px solid; " : "";
+  const w = b.rahmen ? 174 : 176;
+  const gap = `<td style="WIDTH: 12px; FONT-SIZE: 1px; LINE-HEIGHT: 1px" width="12">&nbsp;</td>`;
+  const cells = items
+    .map((i) => {
+      const img = `<img style="MAX-WIDTH: ${w}px; HEIGHT: auto; WIDTH: 100%; DISPLAY: block; ${rahmen}border-radius: 6px 0 8px 0" alt="${esc(i.alt || i.titel)}" src="${esc(i.url)}" width="${w}">`;
+      return `<td class="c3" style="WIDTH: 176px" valign="top" width="176">${i.link ? `<a href="${esc(i.link)}" target="_blank">${img}</a>` : img}${
+        i.titel
+          ? `
+                      <p style="FONT-SIZE: 13px; ${F}; COLOR: #6b6b6b; MARGIN: 8px 0px 0px; LINE-HEIGHT: 18px">${esc(i.titel)}</p>`
+          : ""
+      }</td>`;
+    })
+    .join(`\n                      ${gap}\n                      `);
+  return `              <!-- Produktfotos -->
+              <tr>
+                <td class="pi" style="PADDING-BOTTOM: 0px; PADDING-TOP: 24px; PADDING-LEFT: 24px; PADDING-RIGHT: 24px">
+                  <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+                    <tr>
+                      ${cells}
+                    </tr>
+                  </table>
+                </td>
+              </tr>`;
+}
+
+function h1Html(text, emoji) {
+  const t = String(text || "").trim();
+  if (!emoji) return inline(t);
+  const i = t.lastIndexOf(" ");
+  const vorne = i > 0 ? inline(t.slice(0, i)) + " " : "";
+  const letztes = inline(i > 0 ? t.slice(i + 1) : t);
+  return `${vorne}<span style="WHITE-SPACE: nowrap">${letztes}&nbsp;<span style="FONT-SIZE: 28px; VERTICAL-ALIGN: 1px; LINE-HEIGHT: 28px">${esc(emoji)}</span></span>`;
+}
+
+function bEinleitung(b, first) {
+  const parts = [];
+  if (b.dachzeile)
+    parts.push(
+      `                  <p style="FONT-SIZE: 13px; ${F}; FONT-WEIGHT: bold; COLOR: #cf0a2c; MARGIN: 0px 0px 10px; LINE-HEIGHT: 18px">${esc(b.dachzeile)}</p>`
+    );
+  if (b.ueberschrift)
+    parts.push(
+      `                  <h1 class="h1 serif" style="FONT-SIZE: 34px; ${SERIF}; FONT-WEIGHT: normal; COLOR: #2b2b2b; MARGIN: 0px 0px 22px; LINE-HEIGHT: 41px">${h1Html(b.ueberschrift, b.emoji)}</h1>`
+    );
+  if (b.anrede !== false) parts.push("                  " + p16("Liebe Kundinnen und Kunden,"));
+  absaetze(b.text).forEach((t) => parts.push("                  " + p16(t)));
+  return `              <!-- Überschrift + Brief -->\n` + row(parts.join("\n"), `PADDING-BOTTOM: 6px; PADDING-TOP: ${first ? 34 : 30}px`);
+}
+
+function bText(b) {
+  const parts = [];
+  if (b.zwischentitel)
+    parts.push(
+      `                  <p style="FONT-SIZE: 16px; ${F}; FONT-WEIGHT: bold; COLOR: #2b2b2b; MARGIN: 0px 0px 8px; LINE-HEIGHT: 27px">${esc(b.zwischentitel)}</p>`
+    );
+  absaetze(b.text).forEach((t) => parts.push("                  " + p16(t)));
+  if (!parts.length) return "";
+  return `              <!-- Text -->\n` + row(parts.join("\n"), "PADDING-BOTTOM: 6px; PADDING-TOP: 10px");
+}
+
+function bTermine(b) {
+  const rows = (b.zeilen || []).filter((z) => z.datum || z.text);
+  if (!rows.length) return "";
+  const html = rows
+    .map((z, i) => {
+      const last = i === rows.length - 1;
+      const bb = last ? "BORDER-BOTTOM: #e8e2d9 1px solid; " : "";
+      const col = i === 0 && b.ersteRot !== false ? "#cf0a2c" : "#2b2b2b";
+      return `                    <tr>
+                      <td class="stack day" style="FONT-SIZE: 16px; BORDER-TOP: #e8e2d9 1px solid; WIDTH: 210px; ${bb}FONT-WEIGHT: bold; COLOR: ${col}; PADDING-BOTTOM: 15px; PADDING-TOP: 15px; PADDING-LEFT: 0px; LINE-HEIGHT: 22px; PADDING-RIGHT: 0px" valign="top" width="210">${inline(z.datum)}</td>
+                      <td class="stack desc" style="FONT-SIZE: 16px; BORDER-TOP: #e8e2d9 1px solid; ${bb}COLOR: #3d3d3d; PADDING-BOTTOM: 15px; PADDING-TOP: 15px; PADDING-LEFT: 0px; LINE-HEIGHT: 22px; PADDING-RIGHT: 0px" valign="top">${inline(z.text)}</td>
+                    </tr>`;
+    })
+    .join("\n");
+  return (
+    `              <!-- Termine -->\n` +
+    row(
+      `                  <table role="presentation" style="${F}" cellspacing="0" cellpadding="0" width="100%" border="0">
+${html}
+                  </table>`
+    )
+  );
+}
+
+export function buttonBreite(text) {
+  // grobe Breite für Outlook (VML): 9 px pro Zeichen + 64 px Innenabstand, auf 20 gerundet
+  const w = String(text || "").length * 9 + 64;
+  return Math.max(240, Math.ceil(w / 20) * 20);
+}
+
+function bButton(b) {
+  if (!b.text || !b.link) return "";
+  const vorher = absaetze(b.hinweis).map((t) => "                  " + p16(t, 22)).join("\n");
+  const w = buttonBreite(b.text);
+  return (
+    `              <!-- Button -->\n` +
+    row(
+      `${vorher ? vorher + "\n" : ""}                  <!--[if mso]>
+                  <v:rect xmlns:v="urn:schemas-microsoft-com:vml" href="${esc(b.link)}" style="height:48px;v-text-anchor:middle;width:${w}px;" stroke="f" fillcolor="#cf0a2c"><w:anchorlock/><center style="color:#ffffff;font-family:Arial,sans-serif;font-size:15px;font-weight:bold;">${esc(b.text)}</center></v:rect>
+                  <![endif]--><!--[if !mso]><!--><a style="FONT-SIZE: 15px; TEXT-DECORATION: none; ${F}; BACKGROUND: #cf0a2c; FONT-WEIGHT: bold; COLOR: #ffffff; PADDING-BOTTOM: 0px; PADDING-TOP: 0px; PADDING-LEFT: 32px; DISPLAY: inline-block; LINE-HEIGHT: 48px; PADDING-RIGHT: 32px; border-radius: 6px 0 8px 0" href="${esc(b.link)}" target="_blank">${esc(b.text)}</a><!--<![endif]-->`,
+      `PADDING-BOTTOM: 0px; PADDING-TOP: ${vorher ? 22 : 28}px`
+    )
+  );
+}
+
+function bInfobox(b) {
+  if (!b.titel && !b.text && !b.kontakt) return "";
+  const kontakt = b.kontakt
+    ? `${b.text ? "<br>" : ""}<a style="TEXT-DECORATION: none; FONT-WEIGHT: bold; COLOR: #2b2b2b" href="${FIRMA.telefonLink}">${FIRMA.telefon}</a> &nbsp;oder&nbsp; <a style="TEXT-DECORATION: underline; COLOR: #cf0a2c" href="mailto:${FIRMA.email}">${FIRMA.email}</a>`
+    : "";
+  return (
+    `              <!-- Infobox -->\n` +
+    row(
+      `                  <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+                    <tr>
+                      <td style="${F}; BACKGROUND: #f8f5f0; PADDING-BOTTOM: 20px; PADDING-TOP: 20px; PADDING-LEFT: 24px; PADDING-RIGHT: 24px; border-radius: 8px 0 10px 0">
+                        ${b.titel ? `<p style="FONT-SIZE: 15px; FONT-WEIGHT: bold; COLOR: #2b2b2b; MARGIN: 0px 0px 6px; LINE-HEIGHT: 22px">${esc(b.titel)}</p>\n                        ` : ""}<p style="FONT-SIZE: 15px; COLOR: #3d3d3d; MARGIN: 0px; LINE-HEIGHT: 24px">${inline(b.text || "")}${kontakt}</p>
+                      </td>
+                    </tr>
+                  </table>`,
+      "PADDING-BOTTOM: 0px; PADDING-TOP: 32px"
+    )
+  );
+}
+
+function bGruss(b) {
+  const dank = absaetze(b.dank).map((t) => "                  " + p16(t, 18)).join("\n");
+  return (
+    `              <!-- Gruß -->\n` +
+    row(
+      `${dank ? dank + "\n" : ""}                  <p style="FONT-SIZE: 16px; ${F}; COLOR: #3d3d3d; MARGIN: 0px 0px 4px; LINE-HEIGHT: 24px">Herzliche Grüße aus Edt bei Lambach</p>
+                  <p class="serif" style="FONT-SIZE: 21px; ${SERIF}; COLOR: #2b2b2b; FONT-STYLE: italic; MARGIN: 0px; LINE-HEIGHT: 28px">Ihr Europack-Team</p>`,
+      "PADDING-BOTTOM: 38px; PADDING-TOP: 30px"
+    )
+  );
+}
+
+function bPs(b) {
+  if (!b.text) return "";
+  let t = inline(b.text);
+  if (b.linkwort && b.link) {
+    const w = esc(b.linkwort);
+    const a = `<a style="COLOR: #cf0a2c" href="${esc(b.link)}" target="_blank">${w}</a>`;
+    t = t.includes(w) ? t.replace(w, a) : t + " " + a;
+  }
+  return (
+    `              <!-- PS -->\n` +
+    row(
+      `                  <p style="FONT-SIZE: 14px; BORDER-TOP: #e8e2d9 1px solid; ${F}; COLOR: #6b6b6b; PADDING-TOP: 20px; MARGIN: 0px; LINE-HEIGHT: 22px"><strong style="COLOR: #2b2b2b">PS:</strong> ${t}</p>`,
+      "PADDING-BOTTOM: 34px; PADDING-TOP: 0px"
+    )
+  );
+}
+
+const RENDER = {
+  foto: bFoto,
+  fotos3: bFotos3,
+  einleitung: bEinleitung,
+  text: bText,
+  termine: bTermine,
+  button: bButton,
+  infobox: bInfobox,
+  gruss: bGruss,
+  ps: bPs,
+};
+
+export function buildEmail(nl) {
+  const bl = (nl.bausteine || []).filter((b) => b.aktiv !== false);
+  const body = bl
+    .map((b, i) => {
+      if (b.typ === "einleitung") {
+        // Nach großem Foto (oder ganz oben) 34px wie in der Vorlage, nach der Fotoreihe 30px.
+        const vorher = i > 0 ? bl[i - 1].typ : "";
+        return bEinleitung(b, vorher !== "fotos3");
+      }
+      return RENDER[b.typ] ? RENDER[b.typ](b) : "";
+    })
+    .filter(Boolean)
+    .join("\n");
+
+  const titel = `${nl.titel || nl.betreff || "Newsletter"} – Europack`;
+  const pre = esc(nl.preheader || "").replace(/–/g, "&#8211;");
+  const braucht3 = bl.some((b) => b.typ === "fotos3");
+
+  return `<html lang="de" xmlns:v="urn:schemas-microsoft-com:vml">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<!--[if mso]><style>table,td{border-collapse:collapse;mso-table-lspace:0;mso-table-rspace:0;} td,a,p,span{font-family:Arial,Helvetica,sans-serif !important;} .serif{font-family:Georgia,'Times New Roman',serif !important;} .cond{font-family:'Arial Narrow',Arial,sans-serif !important;}</style><![endif]-->
+<style>
+  body{margin:0;padding:0;background:#f2eee8;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
+  img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;}
+  h1 img{display:inline !important;width:auto !important;height:28px !important;vertical-align:-3px !important;}
+  a{color:#cf0a2c;}
+  @media only screen and (max-width:620px){
+    .w{width:100% !important;}
+    .p{padding-left:24px !important;padding-right:24px !important;}
+    .pi{padding-left:16px !important;padding-right:16px !important;}
+    .h1{font-size:29px !important;line-height:35px !important;}
+    .stack{display:block !important;width:100% !important;}
+    .day{padding-bottom:0 !important;border-bottom:0 !important;}
+    .desc{border-top:0 !important;padding-top:4px !important;}${braucht3 ? "\n    .c3{width:31% !important;}" : ""}
+  }
+</style>
+<title>${esc(titel)}</title>
+</head>
+<body style="BACKGROUND: #f2eee8; PADDING-BOTTOM: 0px; PADDING-TOP: 0px; PADDING-LEFT: 0px; MARGIN: 0px; PADDING-RIGHT: 0px">
+<div style="FONT-SIZE: 1px; OVERFLOW: hidden; COLOR: #f2eee8; DISPLAY: none; LINE-HEIGHT: 1px; MAX-HEIGHT: 0px; opacity: 0; mso-hide: all">${pre}&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847; </div>
+<table role="presentation" style="BACKGROUND: #f2eee8" cellspacing="0" cellpadding="0" width="100%" border="0">
+  <tr>
+    <td style="PADDING-BOTTOM: 36px; PADDING-TOP: 32px; PADDING-LEFT: 10px; PADDING-RIGHT: 10px" align="center">
+      <table role="presentation" class="w" style="MAX-WIDTH: 600px; WIDTH: 600px" cellspacing="0" cellpadding="0" width="600" border="0">
+        <!-- Kopf (auf dem warmen Hintergrund) -->
+        <tr>
+          <td class="p" style="PADDING-BOTTOM: 18px; PADDING-TOP: 0px; PADDING-LEFT: 8px; PADDING-RIGHT: 8px">
+            <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+              <tr>
+                <td style="WIDTH: 50%" valign="middle"><a href="https://www.europack-world.com/" target="_blank"><img style="HEIGHT: 60px; WIDTH: 88px; DISPLAY: block" alt="Europack" src="${FIRMA.logo}" width="88" height="60"></a></td>
+                <td class="cond" style="FONT-FAMILY: 'HelveticaNeue-CondensedBold','Helvetica Neue Condensed Bold','Arial Narrow',Arial,Helvetica,sans-serif; FONT-WEIGHT: bold; WIDTH: 50%; COLOR: #8a7c6b; TEXT-ALIGN: right; mso-line-height-rule: exactly" valign="middle" align="right">
+                  <div class="cond" style="FONT-SIZE: 20px; LINE-HEIGHT: 19px; letter-spacing: 0.5px">IDEEN</div>
+                  <div class="cond" style="FONT-SIZE: 30px; LINE-HEIGHT: 28px">GUT</div>
+                  <div class="cond" style="FONT-SIZE: 13px; LINE-HEIGHT: 15px">VERPACKT</div>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <!-- Karte -->
+        <tr>
+          <td style="BORDER-TOP: #cf0a2c 4px solid; BACKGROUND: #ffffff; border-radius: 10px 0 12px 0">
+            <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+${body}
+            </table>
+          </td>
+        </tr>
+        <!-- Vertrauenszeile -->
+        <tr>
+          <td class="p" style="FONT-SIZE: 13px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #8a7c6b; PADDING-BOTTOM: 6px; PADDING-TOP: 22px; PADDING-LEFT: 24px; LINE-HEIGHT: 20px; PADDING-RIGHT: 24px" align="center">Verpackungen aus Oberösterreich seit 1999 &nbsp;·&nbsp; Lieferung nach Österreich und Deutschland</td>
+        </tr>
+        <!-- Fußzeile -->
+        <tr>
+          <td class="p" style="FONT-SIZE: 12px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #9a8f82; PADDING-BOTTOM: 0px; PADDING-TOP: 10px; PADDING-LEFT: 24px; LINE-HEIGHT: 19px; PADDING-RIGHT: 24px" align="center">EP Verpackungs GmbH · Linzerstraße 30a · 4650 Edt bei Lambach · Österreich<br><a style="TEXT-DECORATION: none; COLOR: #9a8f82" href="https://www.europack-world.com/" target="_blank">www.europack-world.com</a><br><br><a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="https://www.europack-world.com/Informationen/Impressum/" target="_blank">Impressum</a> &nbsp;·&nbsp; <a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="https://www.europack-world.com/Informationen/Datenschutz/" target="_blank">Datenschutz</a> &nbsp;·&nbsp; <a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="mailto:office@europack.at?subject=Newsletter%20abmelden">Newsletter abbestellen</a></td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>
+`;
+}
+
+// ---------- Textversion ----------
+
+const plain = (s) => String(s ?? "").replace(/\*\*(.+?)\*\*/g, "$1");
+
+export function buildText(nl) {
+  const L = ["EUROPACK – Ideen gut verpackt", ""];
+  for (const b of (nl.bausteine || []).filter((x) => x.aktiv !== false)) {
+    if (b.typ === "einleitung") {
+      if (b.dachzeile) L.push(b.dachzeile.toUpperCase());
+      if (b.ueberschrift) L.push(plain(b.ueberschrift), "");
+      if (b.anrede !== false) L.push("Liebe Kundinnen und Kunden,", "");
+      absaetze(b.text).forEach((t) => L.push(plain(t), ""));
+    } else if (b.typ === "text") {
+      if (b.zwischentitel) L.push(b.zwischentitel);
+      absaetze(b.text).forEach((t) => L.push(plain(t), ""));
+    } else if (b.typ === "termine") {
+      (b.zeilen || []).filter((z) => z.datum || z.text).forEach((z) => L.push(`${plain(z.datum)} – ${plain(z.text)}`));
+      L.push("");
+    } else if (b.typ === "button" && b.text && b.link) {
+      absaetze(b.hinweis).forEach((t) => L.push(plain(t), ""));
+      L.push(`${b.text}: ${b.link}`, "");
+    } else if (b.typ === "infobox") {
+      if (b.titel) L.push(b.titel);
+      const k = b.kontakt ? `${b.text ? " " : ""}${FIRMA.telefon} oder ${FIRMA.email}` : "";
+      if (b.text || k) L.push(plain(b.text || "") + k);
+      L.push("");
+    } else if (b.typ === "gruss") {
+      absaetze(b.dank).forEach((t) => L.push(plain(t), ""));
+      L.push("Herzliche Grüße aus Edt bei Lambach", "Ihr Europack-Team", "");
+    } else if (b.typ === "ps" && b.text) {
+      L.push(`PS: ${plain(b.text)}${b.link ? ": " + b.link : ""}`, "");
+    } else if (b.typ === "fotos3") {
+      // Bilder erscheinen in der Textversion nicht
+    }
+  }
+  L.push(
+    "---",
+    "Verpackungen aus Oberösterreich seit 1999 · Lieferung nach Österreich und Deutschland",
+    "EP Verpackungs GmbH · Linzerstraße 30a · 4650 Edt bei Lambach · Österreich",
+    "www.europack-world.com",
+    "",
+    `Impressum: ${FIRMA.impressum}`,
+    `Datenschutz: ${FIRMA.datenschutz}`,
+    `Newsletter abbestellen: ${FIRMA.abmelden}`
+  );
+  return L.join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
+// ---------- GA-Tags ----------
+
+export function slug(s) {
+  return String(s || "")
+    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue")
+    .replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40);
+}
+
+export function gaTags(nl) {
+  const d = nl.versand || "";
+  return {
+    quelle: "newsletter",
+    medium: "email",
+    kampagne: `${d}${d ? "_" : ""}${slug(nl.thema || nl.titel || "Newsletter")}`,
+  };
+}

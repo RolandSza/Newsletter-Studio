@@ -1,7 +1,4 @@
 node_modules/
-dist/
-*.log
-.env*
-*.pem
+src-tauri/target/
 *.key
 .DS_Store
