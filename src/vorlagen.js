@@ -6,11 +6,13 @@ export const GRUPPEN = ["Bilder", "Text", "Verkaufen", "Abschluss"];
 export const BAUSTEINE = {
   foto: { name: "Großes Foto", symbol: "▭", gruppe: "Bilder", hilfe: "Ein Bild über die ganze Breite", was: "Ein Stimmungs- oder Produktbild über die ganze Breite. Am besten ganz oben, als Blickfang." },
   fotos3: { name: "3 Produktfotos", symbol: "▯▯▯", gruppe: "Bilder", hilfe: "Drei Fotos nebeneinander", was: "Drei Produkte nebeneinander, jedes mit Beschriftung und Link in den Shop. Shop-Link einfügen genügt." },
+  spalten3: { name: "3 Spalten", symbol: "", gruppe: "Bilder", hilfe: "Bild, kurzer Text und Link je Spalte", was: "Drei Themen nebeneinander, jedes mit Bild, fettem Titel, kurzem Text und Link – z. B. Themenwelten oder Kategorien. Am Handy untereinander." },
   produkt: { name: "Produkt mit Text", symbol: "▣≡", gruppe: "Verkaufen", hilfe: "Foto links, Text und Link rechts", was: "Ein Produkt genauer vorstellen: Foto links, Name, kurzer Text und Link rechts. Am Handy untereinander." },
   einleitung: { name: "Überschrift + Brief", symbol: "H", gruppe: "Text", hilfe: "Dachzeile, Überschrift, Anrede, Text", was: "Das Herzstück: kleine rote Dachzeile, große Überschrift, „Liebe Kundinnen und Kunden,“ und der Brieftext." },
   text: { name: "Textabsatz", symbol: "≡", gruppe: "Text", hilfe: "Weiterer Text, optional mit Zwischentitel", was: "Weiterer Text, zum Beispiel für ein zweites Thema. Optional mit fettem Zwischentitel." },
   vorteile: { name: "Vorteile-Liste", symbol: "✓", gruppe: "Verkaufen", hilfe: "2–4 Punkte mit rotem Häkchen", was: "Kurze Punkte mit rotem Häkchen, z. B. „Ab 50 Stück bedruckbar“. Gut lesbar beim Überfliegen." },
   termine: { name: "Termin-Tabelle", symbol: "▤", gruppe: "Text", hilfe: "Datum links, Beschreibung rechts", was: "Termine oder Mengen übersichtlich: links fett das Datum, rechts die Beschreibung. Erste Zeile auf Wunsch rot." },
+  farbflaeche: { name: "Farbfläche", symbol: "", gruppe: "Verkaufen", hilfe: "Farbiger Kasten mit Überschrift und Button", was: "Ein farbiger Kasten (Beige oder Europack-Rot) mit großer Überschrift, Text und Button – für das eine Highlight des Newsletters. Sparsam einsetzen: höchstens einer pro Newsletter." },
   hinweis: { name: "Wichtiger Hinweis", symbol: "!", gruppe: "Verkaufen", hilfe: "Kasten mit rotem Rand – Frist, Aktion", was: "Ein Kasten mit rotem Rand für das Wichtigste: eine Frist, eine Aktion, ein Abverkauf." },
   button: { name: "Roter Button", symbol: "▬", gruppe: "Verkaufen", hilfe: "Optionaler Text + Button mit Link", was: "Der Knopf, auf den Kunden klicken sollen. Pro Newsletter am besten nur einer." },
   zitat: { name: "Kundenstimme", symbol: "❝", gruppe: "Text", hilfe: "Echte Bewertung mit Name", was: "Eine echte Kundenbewertung (z. B. von der Bewertungsseite im Shop). Nur echte Stimmen verwenden." },
@@ -27,7 +29,11 @@ export function neuerBaustein(typ) {
     case "fotos3":
       return { ...base, rahmen: false, items: [0, 1, 2].map(() => ({ url: "", alt: "", titel: "", link: "" })) };
     case "foto":
-      return { ...base, url: "", alt: "", link: "" };
+      return { ...base, url: "", alt: "", link: "", unterschrift: "" };
+    case "spalten3":
+      return { ...base, items: [0, 1, 2].map(() => ({ url: "", alt: "", titel: "", text: "", link: "", linktext: "Mehr erfahren" })) };
+    case "farbflaeche":
+      return { ...base, farbe: "beige", titel: "", text: "", buttonText: "Jetzt entdecken", link: "https://www.europack-world.com/" };
     case "einleitung":
       return { ...base, dachzeile: "", ueberschrift: "", emoji: "", anrede: true, text: "" };
     case "text":
@@ -41,7 +47,7 @@ export function neuerBaustein(typ) {
     case "gruss":
       return { ...base, dank: "" };
     case "produkt":
-      return { ...base, url: "", alt: "", titel: "", text: "", link: "", linktext: "Zum Produkt", rahmen: true };
+      return { ...base, url: "", alt: "", titel: "", text: "", link: "", linktext: "Zum Produkt", rahmen: true, seite: "links" };
     case "vorteile":
       return { ...base, titel: "", punkte: ["Ab 50 Stück mit Ihrem Logo bedruckbar", "Neutrale Ware ab Lager in 1–3 Werktagen", "Persönliche Beratung aus Oberösterreich"] };
     case "hinweis":

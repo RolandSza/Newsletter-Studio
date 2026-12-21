@@ -245,6 +245,8 @@ export function zusammenfassung(nl) {
     if (b.typ === "produkt") z.push(`Produkt: ${b.titel} – ${b.text}`);
     if (b.typ === "vorteile") z.push("Vorteile: " + (b.punkte || []).filter(Boolean).join("; "));
     if (b.typ === "hinweis") z.push(`Hinweis: ${b.titel} ${b.text}`);
+    if (b.typ === "spalten3") z.push("Spalten: " + (b.items || []).map((i) => `${i.titel} – ${i.text}`).filter((x) => x.trim() !== "–").join("; "));
+    if (b.typ === "farbflaeche") z.push(`Highlight: ${b.titel} ${b.text}`);
     if (b.typ === "infobox") z.push(`Infobox: ${b.titel} ${b.text}`);
     if (b.typ === "ps") z.push(`PS: ${b.text}`);
   }
@@ -337,6 +339,9 @@ export function texteFuerKorrektur(nl) {
     if (b.typ === "vorteile") (add(P + "titel", "Vorteile-Titel", b.titel), (b.punkte || []).forEach((t, k) => add(`${P}punkte.${k}`, "Vorteil", t)));
     if (b.typ === "hinweis") (add(P + "titel", "Hinweis-Titel", b.titel), add(P + "text", "Hinweis-Text", b.text));
     if (b.typ === "zitat") (add(P + "text", "Kundenstimme", b.text), add(P + "name", "Name zur Kundenstimme", b.name));
+    if (b.typ === "spalten3") (b.items || []).forEach((it, k) => (add(`${P}items.${k}.titel`, "Spalten-Titel", it.titel), add(`${P}items.${k}.text`, "Spalten-Text", it.text), add(`${P}items.${k}.linktext`, "Spalten-Link-Text", it.linktext)));
+    if (b.typ === "farbflaeche") (add(P + "titel", "Farbfläche-Überschrift", b.titel), add(P + "text", "Farbfläche-Text", b.text), add(P + "buttonText", "Farbfläche-Button", b.buttonText));
+    if (b.typ === "foto") add(P + "unterschrift", "Bildunterschrift", b.unterschrift);
     if (b.typ === "infobox") (add(P + "titel", "Infobox-Titel", b.titel), add(P + "text", "Infobox-Text", b.text));
     if (b.typ === "gruss") add(P + "dank", "Dankessatz", b.dank);
     if (b.typ === "ps") add(P + "text", "PS", b.text);

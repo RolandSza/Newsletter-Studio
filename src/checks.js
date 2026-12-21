@@ -28,6 +28,8 @@ export function alleTexte(nl) {
     if (b.aktiv === false) continue;
     t.push(b.dachzeile, b.ueberschrift, b.text, b.hinweis, b.titel, b.dank, b.zwischentitel, b.name, b.linktext);
     (b.punkte || []).forEach((x) => t.push(x));
+    (b.items || []).forEach((i) => t.push(i.titel, i.text));
+    t.push(b.unterschrift, b.buttonText);
     (b.zeilen || []).forEach((z) => t.push(z.datum, z.text));
   }
   return t.filter(Boolean).join("\n");
@@ -65,7 +67,7 @@ export function runChecks(nl) {
   let bilder = 0, ohneAlt = 0, httpFehler = 0;
   const links = [];
   for (const b of aktiv) {
-    const imgs = b.typ === "foto" || b.typ === "produkt" ? [b] : b.typ === "fotos3" ? (b.items || []) : [];
+    const imgs = b.typ === "foto" || b.typ === "produkt" ? [b] : b.typ === "fotos3" || b.typ === "spalten3" ? (b.items || []) : [];
     for (const i of imgs) {
       if (!i.url) continue;
       bilder++;
@@ -76,6 +78,17 @@ export function runChecks(nl) {
     }
     if (b.link) links.push(b.link);
   }
+  if (nl.kopf?.art === "banner") {
+    if (!nl.kopf.url) err("Banner gewählt, aber kein Banner-Bild eingetragen.");
+    else {
+      bilder++;
+      if (!nl.kopf.alt) ohneAlt++;
+      if (!/^https:\/\//.test(nl.kopf.url)) httpFehler++;
+      if (nl.kopf.link) links.push(nl.kopf.link);
+    }
+  }
+  if (nl.webversion && !nl.webLink) warn("„Im Browser ansehen“ ist an, aber es fehlt der Link – die Zeile wird nicht angezeigt.");
+  if (aktiv.filter((b) => b.typ === "farbflaeche").length > 1) warn("Mehr als eine Farbfläche – besser nur ein Highlight pro Newsletter.");
   if (ohneAlt) err(`${ohneAlt} Bild(er) ohne Alt-Text.`);
   else if (bilder) ok(`${bilder} Bild(er) mit Alt-Text`);
   if (httpFehler) err("Bild-Adressen müssen mit https:// beginnen.");
@@ -97,11 +110,13 @@ export function runChecks(nl) {
 // Lädt jedes Bild und prüft, ob es erreichbar ist und welche Größe es hat.
 export async function pruefeBilder(nl) {
   const urls = [];
+  if (nl.kopf?.art === "banner" && nl.kopf.url) urls.push({ url: nl.kopf.url, soll: 600 });
   for (const b of nl.bausteine || []) {
     if (b.aktiv === false) continue;
     if (b.typ === "foto" && b.url) urls.push({ url: b.url, soll: 552 });
     if (b.typ === "fotos3") (b.items || []).forEach((i) => i.url && urls.push({ url: i.url, soll: 176 }));
     if (b.typ === "produkt" && b.url) urls.push({ url: b.url, soll: 180 });
+    if (b.typ === "spalten3") (b.items || []).forEach((i) => i.url && urls.push({ url: i.url, soll: 176 }));
   }
   const res = await Promise.all(
     urls.map(

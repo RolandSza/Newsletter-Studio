@@ -66,3 +66,10 @@ GitHub → Actions → „App bauen und veröffentlichen“ → Run workflow →
 ## Version 0.4.1
 - Einstellungen → Darstellung: 6 Designs (Graphit, Dunkel warm, Schiefer, Hell, Europack, Hoher Kontrast) und einzeln anpassbar: Akzentfarbe, Knöpfe, Ecken, Schriftgröße, Abstände, Überschriften, Animationen
 - KI: Flash-Lite für alle Aufgaben voreingestellt; klappt ein gewähltes größeres Modell nicht, springt Flash-Lite ein; abgeschnittene Antworten werden einmal mit mehr Platz wiederholt
+
+## Version 0.5.0
+- Kopfbereich wählbar: Standard oder „Mit Banner“ für Events (großes Bild oben in der Karte, Logo bleibt)
+- Oben „Im Browser ansehen“ (Link zur Web-Version, Standard unter Einstellungen) und unten „Bewerten Sie Europack auf Google“ – pro Newsletter ein-/ausschaltbar
+- Neue Bausteine: 3 Spalten (Bild, Titel, Text, Link) und Farbfläche (Beige oder Europack-Rot mit Button)
+- Produkt mit Text: Bild links oder rechts (am Handy immer oben); Großes Foto mit Bildunterschrift
+- Feinschliff: Handy-Darstellung der neuen Bausteine, Outlook-Buttons, zusätzliche Prüfungen

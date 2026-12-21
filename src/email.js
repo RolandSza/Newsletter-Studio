@@ -14,7 +14,9 @@ export const FIRMA = {
   datenschutz: "https://www.europack-world.com/Informationen/Datenschutz/",
   abmelden: "mailto:office@europack.at?subject=Newsletter%20abmelden",
   logo: "https://www.europack-world.com/media/b5/7f/8c/1797262969/finale%20logo.png?ts=1797262983",
+  bewertung: "https://maps.google.com/?cid=13828383513415045324",
 };
+const MONATE = ["Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 
 const F = "FONT-FAMILY: Arial,Helvetica,sans-serif";
 const SERIF = "FONT-FAMILY: Georgia,'Times New Roman',serif";
@@ -63,7 +65,8 @@ function bFoto(b) {
   const img = `<img style="MAX-WIDTH: 552px; HEIGHT: auto; WIDTH: 100%; DISPLAY: block; border-radius: 8px 0 10px 0" alt="${esc(b.alt)}" src="${esc(b.url)}" width="552">`;
   return `              <!-- Foto -->
               <tr>
-                <td class="pi" style="PADDING-BOTTOM: 0px; PADDING-TOP: 24px; PADDING-LEFT: 24px; PADDING-RIGHT: 24px">${b.link ? `<a href="${esc(b.link)}" target="_blank">${img}</a>` : img}</td>
+                <td class="pi" style="PADDING-BOTTOM: 0px; PADDING-TOP: 24px; PADDING-LEFT: 24px; PADDING-RIGHT: 24px">${b.link ? `<a href="${esc(b.link)}" target="_blank">${img}</a>` : img}${b.unterschrift ? `
+                  <p style="FONT-SIZE: 13px; ${F}; COLOR: #8a7c6b; MARGIN: 8px 0px 0px; LINE-HEIGHT: 18px; TEXT-ALIGN: center">${inline(b.unterschrift)}</p>` : ""}</td>
               </tr>`;
 }
 
@@ -233,13 +236,15 @@ function bProdukt(b) {
   const link = b.link && b.linktext ? `\n                        <p style="FONT-SIZE: 15px; ${F}; MARGIN: 0px; LINE-HEIGHT: 22px"><a style="COLOR: #cf0a2c; FONT-WEIGHT: bold; TEXT-DECORATION: underline" href="${esc(b.link)}" target="_blank">${esc(b.linktext)}</a></p>` : "";
   const text = absaetze(b.text).map((t) => `\n                        <p style="FONT-SIZE: 15px; ${F}; COLOR: #3d3d3d; MARGIN: 0px 0px 12px; LINE-HEIGHT: 24px">${inline(t).replace(/\n/g, "<br>")}</p>`).join("");
   const rechts = `${b.titel ? `\n                        <p style="FONT-SIZE: 18px; ${SERIF}; COLOR: #2b2b2b; MARGIN: 0px 0px 8px; LINE-HEIGHT: 24px" class="serif">${inline(b.titel)}</p>` : ""}${text}${link}`;
+  // Bild rechts: per dir="rtl" – im Code steht das Bild trotzdem zuerst, damit es am Handy oben bleibt
+  const r = b.seite === "rechts" && bild;
   return (
     `              <!-- Produkt -->\n` +
     row(
-      `                  <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+      `                  <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0"${r ? ' dir="rtl"' : ""}>
                     <tr>
-                      ${bild ? `<td class="stack pimg" style="WIDTH: 180px; PADDING-RIGHT: 22px" valign="top" width="180">${bild}</td>
-                      ` : ""}<td class="stack" valign="top">${rechts}
+                      ${bild ? `<td class="stack pimg" style="WIDTH: 180px; ${r ? "PADDING-LEFT: 22px" : "PADDING-RIGHT: 22px"}" valign="top" width="180"${r ? ' dir="ltr"' : ""}>${bild}</td>
+                      ` : ""}<td class="stack" valign="top"${r ? ' dir="ltr"' : ""}>${rechts}
                       </td>
                     </tr>
                   </table>`,
@@ -306,6 +311,67 @@ function bZitat(b) {
   );
 }
 
+function bSpalten3(b) {
+  const items = (b.items || []).filter((i) => i.url || i.titel || i.text).slice(0, 3);
+  if (!items.length) return "";
+  const gap = `<td class="c3s-gap" style="WIDTH: 12px; FONT-SIZE: 1px; LINE-HEIGHT: 1px" width="12">&nbsp;</td>`;
+  const cells = items
+    .map((i) => {
+      const img = i.url ? `<img style="MAX-WIDTH: 176px; HEIGHT: auto; WIDTH: 100%; DISPLAY: block; border-radius: 6px 0 8px 0" alt="${esc(i.alt || i.titel)}" src="${esc(i.url)}" width="176">` : "";
+      const bild = img ? (i.link ? `<a href="${esc(i.link)}" target="_blank">${img}</a>` : img) : "";
+      return `<td class="c3s" style="WIDTH: 176px" valign="top" width="176">${bild}${
+        i.titel ? `
+                      <p style="FONT-SIZE: 15px; ${F}; FONT-WEIGHT: bold; COLOR: #2b2b2b; MARGIN: ${img ? 12 : 0}px 0px 4px; LINE-HEIGHT: 21px">${inline(i.titel)}</p>` : ""
+      }${i.text ? `
+                      <p style="FONT-SIZE: 14px; ${F}; COLOR: #3d3d3d; MARGIN: 0px 0px 8px; LINE-HEIGHT: 21px">${inline(i.text)}</p>` : ""}${
+        i.link && i.linktext ? `
+                      <p style="FONT-SIZE: 14px; ${F}; MARGIN: 0px; LINE-HEIGHT: 21px"><a style="COLOR: #cf0a2c; FONT-WEIGHT: bold; TEXT-DECORATION: underline" href="${esc(i.link)}" target="_blank">${esc(i.linktext)}</a></p>` : ""
+      }</td>`;
+    })
+    .join(`\n                      ${gap}\n                      `);
+  return `              <!-- 3 Spalten -->
+              <tr>
+                <td class="pi" style="PADDING-BOTTOM: 6px; PADDING-TOP: 24px; PADDING-LEFT: 24px; PADDING-RIGHT: 24px">
+                  <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+                    <tr>
+                      ${cells}
+                    </tr>
+                  </table>
+                </td>
+              </tr>`;
+}
+
+function bFarbflaeche(b) {
+  if (!b.titel && !b.text) return "";
+  const rot = b.farbe === "rot";
+  const bg = rot ? "#cf0a2c" : "#f2eee8";
+  const tf = rot ? "#ffffff" : "#2b2b2b";
+  const tf2 = rot ? "#ffffff" : "#3d3d3d";
+  const btnBg = rot ? "#ffffff" : "#cf0a2c";
+  const btnTf = rot ? "#cf0a2c" : "#ffffff";
+  const w = buttonBreite(b.buttonText);
+  const knopf =
+    b.buttonText && b.link
+      ? `
+                        <!--[if mso]>
+                        <v:rect xmlns:v="urn:schemas-microsoft-com:vml" href="${esc(b.link)}" style="height:46px;v-text-anchor:middle;width:${w}px;" stroke="f" fillcolor="${btnBg}"><w:anchorlock/><center style="color:${btnTf};font-family:Arial,sans-serif;font-size:15px;font-weight:bold;">${esc(b.buttonText)}</center></v:rect>
+                        <![endif]--><!--[if !mso]><!--><a style="FONT-SIZE: 15px; TEXT-DECORATION: none; ${F}; BACKGROUND: ${btnBg}; FONT-WEIGHT: bold; COLOR: ${btnTf}; DISPLAY: inline-block; LINE-HEIGHT: 46px; PADDING-LEFT: 30px; PADDING-RIGHT: 30px; border-radius: 6px 0 8px 0" href="${esc(b.link)}" target="_blank">${esc(b.buttonText)}</a><!--<![endif]-->`
+      : "";
+  return `              <!-- Farbfläche -->
+              <tr>
+                <td class="pi" style="PADDING-BOTTOM: 6px; PADDING-TOP: 28px; PADDING-LEFT: 24px; PADDING-RIGHT: 24px">
+                  <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+                    <tr>
+                      <td class="ff" style="BACKGROUND: ${bg}; PADDING-BOTTOM: 30px; PADDING-TOP: 30px; PADDING-LEFT: 32px; PADDING-RIGHT: 32px; border-radius: 10px 0 12px 0" align="center" bgcolor="${bg}">
+                        ${b.titel ? `<h2 class="serif" style="FONT-SIZE: 26px; ${SERIF}; FONT-WEIGHT: normal; COLOR: ${tf}; MARGIN: 0px 0px 12px; LINE-HEIGHT: 32px">${inline(b.titel).replace(/COLOR: #2b2b2b/g, `COLOR: ${tf}`)}</h2>` : ""}
+                        ${absaetze(b.text).map((t) => `<p style="FONT-SIZE: 16px; ${F}; COLOR: ${tf2}; MARGIN: 0px 0px 18px; LINE-HEIGHT: 26px">${inline(t).replace(/COLOR: #2b2b2b/g, `COLOR: ${tf}`)}</p>`).join("\n                        ")}${knopf}
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>`;
+}
+
 function bTrenner() {
   return (
     `              <!-- Trennlinie -->\n` +
@@ -328,6 +394,8 @@ const RENDER = {
   hinweis: bHinweis,
   zitat: bZitat,
   trenner: bTrenner,
+  spalten3: bSpalten3,
+  farbflaeche: bFarbflaeche,
 };
 
 export function buildEmail(nl, opt = {}) {
@@ -351,6 +419,12 @@ export function buildEmail(nl, opt = {}) {
   const pre = esc(nl.preheader || "").replace(/–/g, "&#8211;");
   const braucht3 = bl.some((b) => b.typ === "fotos3");
   const brauchtProdukt = bl.some((b) => b.typ === "produkt" && b.url);
+  const brauchtSpalten = bl.some((b) => b.typ === "spalten3");
+  const brauchtFarbe = bl.some((b) => b.typ === "farbflaeche");
+  // Kopf: Standard oder Banner (für Events); oben optional „Im Browser ansehen“; unten optional Google-Bewertung
+  const banner = nl.kopf?.art === "banner" && nl.kopf.url;
+  const webLink = nl.webversion && nl.webLink ? nl.webLink : "";
+  const monat = nl.versand ? `${MONATE[Number(nl.versand.slice(5, 7)) - 1]} ${nl.versand.slice(0, 4)}` : "";
 
   return `<html lang="de" xmlns:v="urn:schemas-microsoft-com:vml">
 <head>
@@ -370,7 +444,7 @@ export function buildEmail(nl, opt = {}) {
     .h1{font-size:29px !important;line-height:35px !important;}
     .stack{display:block !important;width:100% !important;}
     .day{padding-bottom:0 !important;border-bottom:0 !important;}
-    .desc{border-top:0 !important;padding-top:4px !important;}${braucht3 ? "\n    .c3{width:31% !important;}" : ""}${brauchtProdukt ? "\n    .pimg{padding-right:0 !important;padding-bottom:14px !important;}" : ""}
+    .desc{border-top:0 !important;padding-top:4px !important;}${braucht3 ? "\n    .c3{width:31% !important;}" : ""}${brauchtProdukt ? "\n    .pimg{padding-right:0 !important;padding-left:0 !important;padding-bottom:14px !important;}" : ""}${brauchtSpalten ? "\n    .c3s{display:block !important;width:100% !important;padding-bottom:22px !important;}\n    .c3s img{width:100% !important;max-width:240px !important;}\n    .c3s-gap{display:none !important;}" : ""}${brauchtFarbe ? "\n    .ff{padding-left:22px !important;padding-right:22px !important;}" : ""}
   }
 </style>
 <title>${esc(titel)}</title>
@@ -380,7 +454,22 @@ export function buildEmail(nl, opt = {}) {
 <table role="presentation" style="BACKGROUND: #f2eee8" cellspacing="0" cellpadding="0" width="100%" border="0">
   <tr>
     <td style="PADDING-BOTTOM: 36px; PADDING-TOP: 32px; PADDING-LEFT: 10px; PADDING-RIGHT: 10px" align="center">
-      <table role="presentation" class="w" style="MAX-WIDTH: 600px; WIDTH: 600px" cellspacing="0" cellpadding="0" width="600" border="0">
+      <table role="presentation" class="w" style="MAX-WIDTH: 600px; WIDTH: 600px" cellspacing="0" cellpadding="0" width="600" border="0">${
+        webLink
+          ? `
+        <!-- Web-Version -->
+        <tr>
+          <td style="PADDING-BOTTOM: 14px; PADDING-TOP: 0px; PADDING-LEFT: 8px; PADDING-RIGHT: 8px">
+            <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+              <tr>
+                <td style="FONT-SIZE: 12px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #9a8f82; LINE-HEIGHT: 18px" valign="middle">${monat ? `Newsletter ${esc(monat)}` : "Europack-Newsletter"}</td>
+                <td style="FONT-SIZE: 12px; FONT-FAMILY: Arial,Helvetica,sans-serif; LINE-HEIGHT: 18px" valign="middle" align="right"><a style="COLOR: #8a7c6b; TEXT-DECORATION: none; BORDER-BOTTOM: #cfc5b6 1px solid" href="${esc(webLink)}" target="_blank">Im Browser ansehen&nbsp;&#8250;</a></td>
+              </tr>
+            </table>
+          </td>
+        </tr>`
+          : ""
+      }
         <!-- Kopf (auf dem warmen Hintergrund) -->
         <tr>
           <td class="p" style="PADDING-BOTTOM: 18px; PADDING-TOP: 0px; PADDING-LEFT: 8px; PADDING-RIGHT: 8px">
@@ -399,7 +488,15 @@ export function buildEmail(nl, opt = {}) {
         <!-- Karte -->
         <tr>
           <td style="BORDER-TOP: #cf0a2c 4px solid; BACKGROUND: #ffffff; border-radius: 10px 0 12px 0">
-            <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+            <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">${
+              banner
+                ? `
+              <!-- Banner -->
+              <tr>
+                <td style="PADDING-BOTTOM: 0px; PADDING-TOP: 0px; PADDING-LEFT: 0px; PADDING-RIGHT: 0px; LINE-HEIGHT: 0px; FONT-SIZE: 0px">${nl.kopf.link ? `<a href="${esc(nl.kopf.link)}" target="_blank">` : ""}<img style="MAX-WIDTH: 600px; HEIGHT: auto; WIDTH: 100%; DISPLAY: block; border-radius: 8px 0 0 0" alt="${esc(nl.kopf.alt)}" src="${esc(nl.kopf.url)}" width="600">${nl.kopf.link ? "</a>" : ""}</td>
+              </tr>`
+                : ""
+            }
 ${body}
             </table>
           </td>
@@ -407,7 +504,17 @@ ${body}
         <!-- Vertrauenszeile -->
         <tr>
           <td class="p" style="FONT-SIZE: 13px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #8a7c6b; PADDING-BOTTOM: 6px; PADDING-TOP: 22px; PADDING-LEFT: 24px; LINE-HEIGHT: 20px; PADDING-RIGHT: 24px" align="center">Verpackungen aus Oberösterreich seit 1999 &nbsp;·&nbsp; Lieferung nach Österreich und Deutschland</td>
-        </tr>
+        </tr>${
+          nl.bewertung
+            ? `
+        <!-- Bewertung -->
+        <tr>
+          <td style="PADDING-BOTTOM: 4px; PADDING-TOP: 12px; PADDING-LEFT: 24px; PADDING-RIGHT: 24px" align="center">
+            <a style="FONT-SIZE: 13px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #6b6b6b; TEXT-DECORATION: none; LINE-HEIGHT: 20px" href="${esc(nl.bewertungLink || FIRMA.bewertung)}" target="_blank"><span style="COLOR: #d99a2b; FONT-SIZE: 14px; letter-spacing: 1px">&#9733;&#9733;&#9733;&#9733;&#9733;</span>&nbsp; Zufrieden mit uns? <span style="COLOR: #cf0a2c; TEXT-DECORATION: underline">Bewerten Sie Europack auf Google</span></a>
+          </td>
+        </tr>`
+            : ""
+        }
         <!-- Fußzeile -->
         <tr>
           <td class="p" style="FONT-SIZE: 12px; FONT-FAMILY: Arial,Helvetica,sans-serif; COLOR: #9a8f82; PADDING-BOTTOM: 0px; PADDING-TOP: 10px; PADDING-LEFT: 24px; LINE-HEIGHT: 19px; PADDING-RIGHT: 24px" align="center">EP Verpackungs GmbH · Linzerstraße 30a · 4650 Edt bei Lambach · Österreich<br><a style="TEXT-DECORATION: none; COLOR: #9a8f82" href="https://www.europack-world.com/" target="_blank">www.europack-world.com</a><br><br><a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="https://www.europack-world.com/Informationen/Impressum/" target="_blank">Impressum</a> &nbsp;·&nbsp; <a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="https://www.europack-world.com/Informationen/Datenschutz/" target="_blank">Datenschutz</a> &nbsp;·&nbsp; <a style="TEXT-DECORATION: underline; COLOR: #9a8f82" href="mailto:office@europack.at?subject=Newsletter%20abmelden">Newsletter abbestellen</a></td>
@@ -427,6 +534,7 @@ const plain = (s) => String(s ?? "").replace(/\*\*(.+?)\*\*/g, "$1");
 
 export function buildText(nl) {
   const L = ["EUROPACK – Ideen gut verpackt", ""];
+  if (nl.webversion && nl.webLink) L.push(`Im Browser ansehen: ${nl.webLink}`, "");
   for (const b of (nl.bausteine || []).filter((x) => x.aktiv !== false)) {
     if (b.typ === "einleitung") {
       if (b.dachzeile) L.push(b.dachzeile.toUpperCase());
@@ -467,6 +575,16 @@ export function buildText(nl) {
       L.push("");
     } else if (b.typ === "zitat" && b.text) {
       L.push(`„${plain(b.text)}“${b.name ? " – " + b.name : ""}`, "");
+    } else if (b.typ === "spalten3") {
+      (b.items || []).filter((i) => i.titel || i.text).forEach((i) => L.push(`${plain(i.titel || "")}${i.text ? (i.titel ? ": " : "") + plain(i.text) : ""}${i.link ? " – " + i.link : ""}`));
+      L.push("");
+    } else if (b.typ === "farbflaeche") {
+      if (b.titel) L.push(plain(b.titel).toUpperCase());
+      absaetze(b.text).forEach((t) => L.push(plain(t)));
+      if (b.buttonText && b.link) L.push(`${b.buttonText}: ${b.link}`);
+      L.push("");
+    } else if (b.typ === "foto" && b.unterschrift) {
+      L.push(plain(b.unterschrift), "");
     } else if (b.typ === "trenner") {
       L.push("---", "");
     } else if (b.typ === "fotos3") {
@@ -478,6 +596,7 @@ export function buildText(nl) {
     "Verpackungen aus Oberösterreich seit 1999 · Lieferung nach Österreich und Deutschland",
     "EP Verpackungs GmbH · Linzerstraße 30a · 4650 Edt bei Lambach · Österreich",
     "www.europack-world.com",
+    ...(nl.bewertung ? ["", `Zufrieden mit uns? Bewerten Sie Europack auf Google: ${nl.bewertungLink || FIRMA.bewertung}`] : []),
     "",
     `Impressum: ${FIRMA.impressum}`,
     `Datenschutz: ${FIRMA.datenschutz}`,

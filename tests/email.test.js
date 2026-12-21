@@ -39,3 +39,27 @@ test("Freigegebene Vorlagen haben keine Fehler", () => {
 test("GA-Tags", () => {
   assert.deepEqual(gaTags({ versand: "2027-01-20", thema: "Ostern Bäcker" }), { quelle: "newsletter", medium: "email", kampagne: "2027-01-20_Ostern_Baecker" });
 });
+
+// ---------- ab 0.5: Kopf, Extras, neue Bausteine ----------
+import { neuerBaustein as nb } from "../src/vorlagen.js";
+test("Extras: Web-Version oben, Banner, Google-Bewertung erscheinen nur, wenn eingeschaltet", () => {
+  const basis = { titel: "T", versand: "2027-03-10", betreff: "B", preheader: "P", bausteine: [{ ...nb("einleitung"), ueberschrift: "Ü", text: "x" }] };
+  const ohne = buildEmail(basis);
+  assert.ok(!ohne.includes("Im Browser ansehen") && !ohne.includes("<!-- Banner -->") && !ohne.includes("Bewerten Sie Europack"));
+  const mit = buildEmail({ ...basis, webversion: true, webLink: "https://beispiel.at/web", bewertung: true, kopf: { art: "banner", url: "https://beispiel.at/b.jpg", alt: "Messe" } });
+  assert.ok(mit.includes("Im Browser ansehen") && mit.includes("https://beispiel.at/web") && mit.includes("Newsletter März 2027"));
+  assert.ok(mit.includes("<!-- Banner -->") && mit.includes('alt="Messe"'));
+  assert.ok(mit.includes("Bewerten Sie Europack auf Google") && mit.includes("maps.google.com/?cid="));
+  const txt = buildText({ ...basis, webversion: true, webLink: "https://beispiel.at/web", bewertung: true });
+  assert.ok(txt.includes("Im Browser ansehen: https://beispiel.at/web") && txt.includes("Bewerten Sie Europack auf Google"));
+});
+test("Neue Bausteine: 3 Spalten, Farbfläche, Produkt rechts", () => {
+  const sp = { ...nb("spalten3"), items: [{ url: "https://a/1.jpg", titel: "A", text: "eins", link: "https://a", linktext: "Mehr" }, { titel: "B", text: "zwei" }, { titel: "C" }] };
+  const ff = { ...nb("farbflaeche"), farbe: "rot", titel: "Highlight", text: "Text" };
+  const pr = { ...nb("produkt"), url: "https://a/p.jpg", titel: "Box", text: "t", link: "https://a/p", seite: "rechts" };
+  const html = buildEmail({ titel: "T", bausteine: [sp, ff, pr] });
+  assert.ok(html.includes("<!-- 3 Spalten -->") && html.includes(".c3s{display:block"));
+  assert.ok(html.includes("<!-- Farbfläche -->") && html.includes("#cf0a2c") && html.includes("Jetzt entdecken") && html.includes("v:rect"));
+  assert.ok(html.includes('dir="rtl"'));
+  assert.equal(runChecks({ titel: "T", bausteine: [sp, ff, ff] }).some((c) => /Farbfläche/.test(c.msg)), true);
+});

@@ -16,6 +16,7 @@ const KEY_PLAN = "ep_plan_v1";
 const KEY_PROFIL = "ep_profil_v1";
 const KEY_SYNC = "ep_sync_v1";
 const KEY_LOESCH = "ep_loesch_v1";
+const KEY_STANDARDS = "ep_standards_v1";
 const STATUS = ["In Arbeit", "Zur Freigabe", "Freigegeben", "Versendet"];
 const STATUS_KLASSE = { "In Arbeit": "s-arbeit", "Zur Freigabe": "s-freigabe", Freigegeben: "s-frei", Versendet: "s-versendet" };
 const $ = (s, el = document) => el.querySelector(s);
@@ -36,6 +37,7 @@ const lesen = (k, d) => {
   }
 };
 const ich = () => lesen(KEY_PROFIL, {}).name || "";
+const standards = () => ({ webLink: "", bewertungLink: "https://maps.google.com/?cid=13828383513415045324", ...lesen(KEY_STANDARDS, {}) });
 let db = laden();
 let offen = new Set();
 let zuletztOffen = null;
@@ -77,6 +79,11 @@ function ausVorlage(id) {
     preheader: nl.preheader || "",
     notiz: "",
     bausteine: nl.bausteine,
+    kopf: { art: "standard", url: "", alt: "", link: "" },
+    webversion: true,
+    webLink: standards().webLink,
+    bewertung: true,
+    bewertungLink: standards().bewertungLink,
     erstelltVon: ich(),
     geaendert: Date.now(),
   };
@@ -579,7 +586,9 @@ function kurzInfo(b) {
     b.typ === "produkt" ? b.titel :
     b.typ === "vorteile" ? (b.punkte || []).filter(Boolean).join(" · ") :
     b.typ === "hinweis" ? b.titel || b.text :
-    b.typ === "zitat" ? b.name || b.text : "";
+    b.typ === "zitat" ? b.name || b.text :
+    b.typ === "spalten3" ? (b.items || []).map((i) => i.titel).filter(Boolean).join(" · ") :
+    b.typ === "farbflaeche" ? b.titel : "";
   return t ? esc(String(t).slice(0, 46)) : "";
 }
 
@@ -637,11 +646,39 @@ function bausteinBody(b, i) {
     case "ps":
       return feld("PS-Text", P + "text", b.text, { typ: "textarea", rows: 2 }) + `<div class="zwei">${feld("Verlinktes Wort", P + "linkwort", b.linkwort)}${feld("Link", P + "link", b.link, { ph: "https://…" })}</div>`;
     case "foto":
-      return fotoItem(b, P, 0, true);
+      return fotoItem(b, P, 0, true) + feld("Bildunterschrift (optional)", P + "unterschrift", b.unterschrift, { ph: "z. B. Unsere neuen Geschenkboxen für den Advent" });
     case "fotos3":
       return (b.items || []).map((it, k) => fotoItem(it, `${P}items.${k}.`, k + 1, false)).join("") + check("Feiner Rahmen (für Fotos mit weißem Hintergrund)", P + "rahmen", b.rahmen);
+    case "spalten3":
+      return (b.items || [])
+        .map(
+          (it, k) => `<div class="spalte-item">
+            <div class="spalte-kopf">Spalte ${k + 1}</div>
+            <div class="foto-item">
+              <div class="foto-thumb" style="background-image:url('${esc(it.url)}')"></div>
+              <div>
+                <div class="shoplink"><input data-shoplink="${P}items.${k}." placeholder="Shop-Link (Produkt oder Kategorie) …"><button class="btn btn-klein btn-primary" data-act="shop-holen" data-pfad="${P}items.${k}." data-typ="spalte">Holen</button><button class="btn btn-klein" data-act="bibliothek" data-pfad="${P}items.${k}.">Bibliothek</button></div>
+                ${feld("Titel (fett)", `${P}items.${k}.titel`, it.titel, { ph: "z. B. Tragetaschen" })}
+              </div>
+            </div>
+            ${feld("Kurzer Text", `${P}items.${k}.text`, it.text, { typ: "textarea", rows: 2, ph: "1–2 Sätze" })}
+            <div class="zwei">${feld("Link-Text", `${P}items.${k}.linktext`, it.linktext, { ph: "Mehr erfahren" })}${feld("Link", `${P}items.${k}.link`, it.link, { ph: "https://www.europack-world.com/…" })}</div>
+            <details class="mehr"><summary>Bild-Einstellungen</summary>${feld("Bild-Adresse", `${P}items.${k}.url`, it.url)}${feld("Alt-Text", `${P}items.${k}.alt`, it.alt)}</details>
+          </div>`
+        )
+        .join("");
+    case "farbflaeche":
+      return (
+        `<div class="feld"><label>Farbe</label><div class="seg">${[["beige", "Beige (ruhig)"], ["rot", "Europack-Rot (auffällig)"]].map(([w, t]) => `<button class="seg-btn ${b.farbe === w ? "active" : ""}" data-setze="${P}farbe" data-wert="${w}">${t}</button>`).join("")}</div></div>` +
+        feld("Überschrift", P + "titel", b.titel, { ph: "z. B. Unsere Themenwelten" }) +
+        feld("Text", P + "text", b.text, { typ: "textarea", rows: 3 }) +
+        umformMenu(P + "text") +
+        `<div class="zwei">${feld("Button-Text", P + "buttonText", b.buttonText)}${feld("Link", P + "link", b.link, { ph: "https://www.europack-world.com/…" })}</div>` +
+        `<span class="hilfe">Button leer lassen = ohne Button.</span>`
+      );
     case "produkt":
       return (
+        `<div class="feld"><label>Bild</label><div class="seg">${[["links", "Links"], ["rechts", "Rechts"]].map(([w, t]) => `<button class="seg-btn ${(b.seite || "links") === w ? "active" : ""}" data-setze="${P}seite" data-wert="${w}">${t}</button>`).join("")}</div><span class="hilfe">Tipp: Bei mehreren Produkten abwechselnd links und rechts – am Handy steht das Bild immer oben.</span></div>` +
         `<div class="foto-item">
           <div class="foto-thumb" style="background-image:url('${esc(b.url)}')"></div>
           <div>
@@ -683,6 +720,7 @@ function bausteinBody(b, i) {
 function renderEditor() {
   const n = aktiv();
   if (!n) return;
+  n.kopf ||= { art: "standard", url: "", alt: "", link: "" };
   const planInfo = n.planNr ? plan().find((p) => p.nr === n.planNr) : null;
   const bs = n.bausteine
     .map(
@@ -736,7 +774,23 @@ function renderEditor() {
       ${feld("Vorschautext", "preheader", n.preheader, { typ: "textarea", rows: 2, max: 110, min: 80, ki: "preheader", kiText: "Vorschläge", info: "Die graue Zeile unter dem Betreff im Postfach (auch „Preheader“). Ergänzt den Betreff – nicht wiederholen. Im Newsletter selbst ist er unsichtbar.", hilfe: "Steht im Postfach neben dem Betreff. Ideal 80–110 Zeichen." })}
     </div>
     <div class="sektion">
-      <h3>3 · Inhalt <span class="h3-tipp">Baustein anklicken zum Bearbeiten – oder direkt in der Vorschau</span></h3>
+      <h3>3 · Kopf & Extras</h3>
+      <div class="feld"><label>Kopfbereich</label><div class="seg">${[["standard", "Standard"], ["banner", "Mit Banner (Events)"]].map(([w, t]) => `<button class="seg-btn ${(n.kopf?.art || "standard") === w ? "active" : ""}" data-setze="kopf.art" data-wert="${w}">${t}</button>`).join("")}</div>
+        <span class="hilfe">Standard für fast alle Newsletter. Das Banner ist für besondere Anlässe (Messe, Jubiläum, große Aktion) – es erscheint groß oben in der Karte, das Logo bleibt darüber.</span></div>
+      ${n.kopf?.art === "banner" ? `<div class="foto-item">
+          <div class="foto-thumb" style="background-image:url('${esc(n.kopf.url || "")}')"></div>
+          <div>
+            <div class="shoplink"><button class="btn btn-klein" data-act="bibliothek" data-pfad="kopf." data-gross="1">Aus Bibliothek</button></div>
+            ${feld("Banner-Bild (Adresse)", "kopf.url", n.kopf.url, { ph: "https://…", info: "Am besten 1200 × 500 Pixel (wird 600 × 250 angezeigt). Wichtige Texte nicht nur ins Bild schreiben – sie fehlen, wenn Bilder blockiert sind." })}
+          </div>
+        </div>
+        <div class="zwei">${feld("Alt-Text", "kopf.alt", n.kopf.alt, { ph: "z. B. Europack auf der Messe 2027" })}${feld("Link beim Klick (optional)", "kopf.link", n.kopf.link)}</div>` : ""}
+      ${check("Oben „Im Browser ansehen“ anzeigen (falls die Mail falsch dargestellt wird)", "webversion", n.webversion)}
+      ${n.webversion ? feld("Link zur Web-Version", "webLink", n.webLink, { ph: "Platzhalter aus SuperMailer oder Link", info: "Hier den Platzhalter für die Online-/Web-Version aus SuperMailer eintragen (dort unter Platzhalter/Links) – oder den Link zum Blog-Beitrag dieses Newsletters. Den Standard dafür legen Sie unter Einstellungen fest." }) : ""}
+      ${check("Unten „Bewerten Sie Europack auf Google“ anzeigen", "bewertung", n.bewertung)}
+    </div>
+    <div class="sektion">
+      <h3>4 · Inhalt <span class="h3-tipp">Baustein anklicken zum Bearbeiten – oder direkt in der Vorschau</span></h3>
       <div id="bs-liste">${bs}</div>
       <button class="btn btn-block btn-plus" data-act="plus">${ICON.plus}Baustein hinzufügen</button>
     </div>`;
@@ -783,6 +837,10 @@ $("#editor").addEventListener("input", (e) => {
     if (th) th.style.backgroundImage = `url('${wert}')`;
   }
   if (p.endsWith(".aktiv")) e.target.closest(".bs").classList.toggle("aus", !wert);
+  if (p === "webversion") {
+    if (wert && !n.webLink) n.webLink = standards().webLink;
+    setTimeout(renderEditor, 0);
+  }
   if (p === "titel" || p === "status" || p === "versand") renderListe();
   const bsEl = e.target.closest(".bs");
   if (bsEl) {
@@ -803,6 +861,17 @@ $("#editor").addEventListener("keydown", (e) => {
 
 $("#editor").addEventListener("click", async (e) => {
   if (e.target.closest("[data-stop]")) return;
+  const setze = e.target.closest("[data-setze]");
+  if (setze) {
+    const n = aktiv();
+    merkeVorher();
+    setzePfad(n, setze.dataset.setze, setze.dataset.wert);
+    n.geaendert = Date.now();
+    speichern();
+    renderEditor();
+    renderVorschau();
+    return;
+  }
   const ki = e.target.closest("[data-ki]");
   if (ki) return kiVorschlaege(ki.dataset.ki, ki.dataset.pfad);
   const um = e.target.closest("[data-umform]");
@@ -866,6 +935,8 @@ $("#editor").addEventListener("click", async (e) => {
 
 // ---------- Baustein hinzufügen ----------
 const MINI = {
+  spalten3: `<span class="m-reihe"><span class="m-spalte"><i class="m-bild"></i><i class="m-zeile kurz"></i></span><span class="m-spalte"><i class="m-bild"></i><i class="m-zeile kurz"></i></span><span class="m-spalte"><i class="m-bild"></i><i class="m-zeile kurz"></i></span></span>`,
+  farbflaeche: `<span class="m-flaeche"><i class="m-titel kurz"></i><i class="m-zeile"></i><i class="m-knopf hell"></i></span>`,
   foto: `<i class="m-bild gross"></i>`,
   fotos3: `<span class="m-reihe"><i class="m-bild"></i><i class="m-bild"></i><i class="m-bild"></i></span>`,
   produkt: `<span class="m-reihe"><i class="m-bild"></i><span class="m-spalte"><i class="m-titel"></i><i class="m-zeile"></i><i class="m-zeile kurz rot"></i></span></span>`,
@@ -972,7 +1043,10 @@ async function shopHolen(btn) {
     const ziel = holePfad(n, pfad);
     ziel.url = p.bild;
     ziel.link = p.link;
-    if (btn.dataset.typ === "produkt") {
+    if (btn.dataset.typ === "spalte") {
+      ziel.titel = ziel.titel || kurzName(p.titel);
+      ziel.alt = p.titel;
+    } else if (btn.dataset.typ === "produkt") {
       ziel.titel = String(p.titel).slice(0, 70);
       ziel.alt = p.titel;
     } else if (btn.dataset.gross) ziel.alt = ziel.alt || p.titel;
@@ -1373,10 +1447,13 @@ function offeneSchritte(n) {
     const name = BAUSTEINE[b.typ]?.name || "";
     if (b.typ === "fotos3") (b.items || []).forEach((it, k) => !it.url && T2(2, `${name}: Foto ${k + 1} fehlt`, `b.${i}.items.${k}.url`));
     if (b.typ === "foto" && !b.url) T2(2, `${name}: Bild fehlt`, `b.${i}.url`);
+    if (b.typ === "spalten3") (b.items || []).forEach((it, k) => !it.url && T2(2, `${name}: Bild in Spalte ${k + 1} fehlt`, `b.${i}.items.${k}.titel`));
     if (b.typ === "produkt" && !b.url) T2(2, `${name}: Shop-Link einfügen und „Holen“`, `b.${i}.titel`);
     if (b.typ === "button" && (!b.text || !b.link)) T2(2, "Button braucht Text und Link", `b.${i}.text`);
     for (const [k, v] of Object.entries(b)) if (typeof v === "string" && /\[bitte ergänzen\]/i.test(v)) T2(2, `„[bitte ergänzen]“ ersetzen (${name})`, `b.${i}.${k}`);
   });
+  if (n.kopf?.art === "banner" && !n.kopf.url) T2(2, "Banner-Bild eintragen (oder Kopf auf Standard)", "kopf.url");
+  if (n.webversion && !n.webLink) T2(1, "Link zur Web-Version eintragen (oder Häkchen entfernen)", "webLink");
   const fehler = runChecks(n).filter((c) => c.lvl === "err");
   if (!todo.length && fehler.length) T2(3, fehler[0].msg, "pruefen");
   return todo;
@@ -1897,7 +1974,27 @@ $("#design-reset").onclick = () => {
   toast("Darstellung zurückgesetzt");
 };
 
+function renderStandards() {
+  const st = standards();
+  $("#std-web").value = st.webLink;
+  $("#std-bewertung").value = st.bewertungLink;
+}
+["std-web", "std-bewertung"].forEach(
+  (id) =>
+    ($("#" + id).onchange = () => {
+      localStorage.setItem(KEY_STANDARDS, JSON.stringify({ webLink: $("#std-web").value.trim(), bewertungLink: $("#std-bewertung").value.trim() || standards().bewertungLink }));
+      // Newsletter, die noch keinen Link haben, bekommen den neuen Standard
+      const st = standards();
+      db.newsletter.forEach((n) => {
+        if (n.webversion && !n.webLink && st.webLink) (n.webLink = st.webLink), (n.geaendert = Date.now());
+      });
+      speichern();
+      toast("Gespeichert");
+    })
+);
+
 function renderEinstellungen() {
+  renderStandards();
   renderDesign();
   renderZusammenarbeit();
   const e = KI.einstellungen();

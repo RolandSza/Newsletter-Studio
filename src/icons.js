@@ -31,6 +31,8 @@ export const ICON = {
   b_hinweis: svg('<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>'),
   b_button: svg('<rect x="3" y="8" width="18" height="8" rx="2"/><path d="M8 12h8"/>'),
   b_zitat: svg('<path d="M7 7h4v4c0 3-2 5-4 6M15 7h4v4c0 3-2 5-4 6"/>'),
+  b_spalten3: svg('<rect x="2" y="5" width="6" height="6" rx="1"/><rect x="9" y="5" width="6" height="6" rx="1"/><rect x="16" y="5" width="6" height="6" rx="1"/><path d="M2 15h6M9 15h6M16 15h6M2 18h4M9 18h4M16 18h4"/>'),
+  b_farbflaeche: svg('<rect x="3" y="4" width="18" height="16" rx="2" fill="currentColor" fill-opacity=".18"/><path d="M7 9h10M8 13h8"/><rect x="9" y="15.5" width="6" height="2" rx="1"/>'),
   b_trenner: svg('<path d="M3 12h18"/>'),
   b_infobox: svg('<path d="M5 4h4l2 5-3 2a11 11 0 005 5l2-3 5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"/>'),
   b_gruss: svg('<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>'),

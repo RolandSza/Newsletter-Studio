@@ -633,3 +633,15 @@ textarea.sicherung { width: 100%; height: 240px; font-family: ui-monospace, Menl
 .optionen .seg { flex-wrap: wrap; }
 .optionen .seg-btn { padding: 5px 11px; font-size: 12px; }
 .farbpunkt { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+
+/* 0.5: neue Bausteine im Editor */
+.spalte-item { border-top: 1px solid var(--linie); padding-top: 10px; margin-top: 10px; }
+.spalte-item:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.spalte-kopf { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); font-weight: 700; margin-bottom: 6px; }
+.feld .seg { align-self: flex-start; flex-wrap: wrap; }
+.mini .m-flaeche { background: #cf0a2c; border-radius: 4px; padding: 7px 9px; display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.mini .m-flaeche i { background: rgba(255,255,255,.75); }
+.mini .m-flaeche i.m-titel { background: #fff; }
+.mini i.m-knopf.hell { background: #fff; width: 38%; height: 10px; }
+.mini .m-spalte .m-bild { flex: none; height: 22px; }
+.mini .m-spalte { gap: 3px; }
