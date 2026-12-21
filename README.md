@@ -4,13 +4,16 @@ App (Mac und Windows) zum Erstellen der Europack-Newsletter. Das Studio erzeugt 
 
 ## Was die App kann
 
-- Newsletter anlegen aus Vorlagen (Termine/Feiertage, Produkte/Aktion, Branche/Saison, leer)
-- Bausteine zusammenstellen: 3 Produktfotos, großes Foto, Überschrift + Brief, Textabsatz, Termin-Tabelle, roter Button, Infobox, Gruß, PS
-- Header, Footer, Farben und Schriften sind fix – so wie mit Chef und Kollegin freigegeben
-- Live-Vorschau für Computer und Handy inkl. Postfach-Ansicht
-- Prüfungen: Wochentage, Betreff- und Vorschautext-Länge, Alt-Texte, Links, Bilder (lädt? scharf genug?)
-- Export: HTML kopieren, Textversion kopieren, Betreff, GA-Tags
-- Automatische Updates: Neue Versionen werden beim Start angezeigt und mit einem Klick installiert
+- **Newsletter bauen** aus Bausteinen: 3 Produktfotos, großes Foto, Überschrift + Brief, Textabsatz, Termin-Tabelle, roter Button, Infobox, Gruß, PS – Header, Footer, Farben und Schriften sind fix (freigegebene Vorlage)
+- **KI-Hilfe (Gemini):** Betreff- und Vorschautext-Vorschläge, Text aus Stichpunkten, Umformulieren, KI-Korrektur, Blog-Beitrag. Der Schlüssel wird nur lokal gespeichert.
+- **Produkte per Shop-Link** übernehmen und **Bildbibliothek**
+- **Bedienung:** Klick in die Vorschau öffnet den Baustein, Bausteine ziehen, Rückgängig/Wiederholen, Versionsverlauf
+- **Prüfungen:** Wochentage, Betreff- und Vorschautext-Länge, Alt-Texte, Links, Bilder
+- **Export-Paket:** newsletter.html, Textversion, Betreff/GA-Tags, Word-Dokument für den Chef, Blog-Beitrag
+- **Jahresplan:** Excel-Datei importieren (wird nur lokal gespeichert, nicht im Repository), mit Status, Fristen und „Anlegen“
+- **Automatische Updates**
+
+Interne Unterlagen (Jahresplan, Kundendaten, Schlüssel) gehören nicht in dieses öffentliche Repository.
 
 ## Installation (einmalig)
 

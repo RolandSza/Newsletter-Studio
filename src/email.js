@@ -237,16 +237,19 @@ const RENDER = {
   ps: bPs,
 };
 
-export function buildEmail(nl) {
+export function buildEmail(nl, opt = {}) {
   const bl = (nl.bausteine || []).filter((b) => b.aktiv !== false);
   const body = bl
     .map((b, i) => {
+      let html;
       if (b.typ === "einleitung") {
         // Nach großem Foto (oder ganz oben) 34px wie in der Vorlage, nach der Fotoreihe 30px.
         const vorher = i > 0 ? bl[i - 1].typ : "";
-        return bEinleitung(b, vorher !== "fotos3");
-      }
-      return RENDER[b.typ] ? RENDER[b.typ](b) : "";
+        html = bEinleitung(b, vorher !== "fotos3");
+      } else html = RENDER[b.typ] ? RENDER[b.typ](b) : "";
+      // Nur in der Vorschau: Markierung, damit ein Klick den passenden Baustein öffnet
+      if (opt.vorschau && html) html = html.replace("<td ", `<td data-bid="${b.id}" `);
+      return html;
     })
     .filter(Boolean)
     .join("\n");
