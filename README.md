@@ -62,3 +62,7 @@ GitHub → Actions → „App bauen und veröffentlichen“ → Run workflow →
 - Abgleich sparsamer: liest nur Dateien, die sich geändert haben; Abgleich-Logik mit automatischen Tests (tests/abgleich.test.js)
 - Archiv für versendete Newsletter (nach Monat) und eigene Vorlagen („Als Vorlage speichern“, für alle im Team)
 - KI: volles Flash für lange Texte/Korrektur/Blog, Flash-Lite für kurze Aufgaben, automatischer Ersatz, wenn das Tageskontingent aufgebraucht ist; freigegebene Newsletter dienen als Stil-Muster
+
+## Version 0.4.1
+- Einstellungen → Darstellung: 6 Designs (Graphit, Dunkel warm, Schiefer, Hell, Europack, Hoher Kontrast) und einzeln anpassbar: Akzentfarbe, Knöpfe, Ecken, Schriftgröße, Abstände, Überschriften, Animationen
+- KI: Flash-Lite für alle Aufgaben voreingestellt; klappt ein gewähltes größeres Modell nicht, springt Flash-Lite ein; abgeschnittene Antworten werden einmal mit mehr Platz wiederholt

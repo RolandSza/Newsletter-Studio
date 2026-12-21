@@ -7,6 +7,7 @@ import { paketDateien, speichereOrdner, blogHtml, kannSpeichern } from "./export
 import { PLAN_2027, STREAMS } from "./plan2027.js";
 import * as A from "./ablage.js";
 import { ICON, bausteinIcon } from "./icons.js";
+import * as D from "./design.js";
 import { planeAbgleich } from "./abgleich.js";
 
 const KEY = "ep_studio_v1";
@@ -22,6 +23,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const T = window.__TAURI__;
 const MAC = /Mac/i.test(navigator.platform);
 
+D.anwenden();
 // Symbole in statischen Knöpfen (index.html) einsetzen
 document.querySelectorAll(".ic-slot").forEach((el) => (el.innerHTML = ICON[el.dataset.ic] || ""));
 
@@ -213,6 +215,13 @@ function kiNoetig() {
   if (e.schluessel && !e.v04) {
     if (e.wahl && /lite/i.test(e.wahl)) (e.wahlSchnell = e.wahl), (e.wahl = "auto");
     e.v04 = true;
+    KI.speichereEinstellungen(e);
+  }
+  // Ab 0.4.1: Flash-Lite für alles (das volle Flash ist in der Gratis-Stufe zu knapp)
+  if (e.schluessel && !e.v041) {
+    e.wahl = "lite";
+    e.wahlSchnell = "auto";
+    e.v041 = true;
     KI.speichereEinstellungen(e);
   }
 })();
@@ -1858,7 +1867,38 @@ $("#ordner-weg").onclick = async () => {
   alles();
 };
 
+// ---------- Darstellung ----------
+function renderDesign() {
+  const d = D.laden();
+  $("#design-raster").innerHTML = D.DESIGNS.map(
+    (x) => `<button class="design-karte ${d.theme === x.id ? "an" : ""}" data-design="${x.id}">
+      <span class="design-vorschau" style="background:${x.f[0]}"><span class="dv-liste" style="background:${x.f[0]}"><i style="background:${x.f[2]}"></i><i style="background:${x.f[2]};width:70%"></i><i style="background:${x.f[3]};opacity:1;width:50%"></i></span><span class="dv-haupt"><span class="dv-karte" style="background:${x.f[1]}"><i style="background:${x.f[2]}"></i><i style="background:${x.f[2]};width:60%"></i></span><i class="dv-knopf" style="background:${x.f[3]}"></i></span></span>
+      <strong>${esc(x.name)}</strong><span>${esc(x.text)}</span></button>`
+  ).join("");
+  $("#design-optionen").innerHTML = D.OPTIONEN.map(
+    (o) => `<span>${esc(o.name)}</span><div class="seg">${o.werte.map(([w, t, farbe]) => `<button class="seg-btn ${d[o.key] === w ? "active" : ""}" data-opt="${o.key}" data-wert="${w}">${farbe ? `<i class="farbpunkt" style="background:${farbe}"></i>` : ""}${esc(t)}</button>`).join("")}</div>`
+  ).join("");
+}
+$("#design-raster").onclick = (e) => {
+  const k = e.target.closest("[data-design]");
+  if (!k) return;
+  D.speichern({ ...D.laden(), theme: k.dataset.design });
+  renderDesign();
+};
+$("#design-optionen").onclick = (e) => {
+  const b = e.target.closest("[data-opt]");
+  if (!b) return;
+  D.speichern({ ...D.laden(), [b.dataset.opt]: b.dataset.wert });
+  renderDesign();
+};
+$("#design-reset").onclick = () => {
+  D.speichern({ ...D.STANDARD });
+  renderDesign();
+  toast("Darstellung zurückgesetzt");
+};
+
 function renderEinstellungen() {
+  renderDesign();
   renderZusammenarbeit();
   const e = KI.einstellungen();
   $("#gem-key").value = e.schluessel || "";
@@ -1874,7 +1914,12 @@ function renderModellAuswahl() {
   const opt = (wahl, emp) =>
     `<option value="auto" ${!wahl || wahl === "auto" ? "selected" : ""}>Automatisch (empfohlen${emp ? ": " + esc(emp.name) : ""})</option>` +
     liste.map((m) => `<option value="${esc(m.id)}" ${m.id === wahl ? "selected" : ""}>${esc(m.name)}${/preview|exp/i.test(m.id) ? " – Vorschau, oft langsam" : ""}</option>`).join("");
-  $("#gem-modell").innerHTML = opt(e.wahl, KI.empfohlen(liste));
+  const voll = KI.empfohlen(liste);
+  const gutWahl = !e.wahl ? "lite" : e.wahl;
+  $("#gem-modell").innerHTML =
+    `<option value="lite" ${gutWahl === "lite" ? "selected" : ""}>Wie bei kurzen Aufgaben (empfohlen)</option>` +
+    `<option value="auto" ${gutWahl === "auto" ? "selected" : ""}>Volles Flash automatisch${voll ? " – " + esc(voll.name) : ""} (nur ca. 20 am Tag)</option>` +
+    liste.map((m) => `<option value="${esc(m.id)}" ${m.id === gutWahl ? "selected" : ""}>${esc(m.name)}${/preview|exp/i.test(m.id) ? " – Vorschau, oft langsam" : ""}</option>`).join("");
   $("#gem-modell-schnell").innerHTML = opt(e.wahlSchnell, KI.empfohlenSchnell(liste));
 }
 $("#gem-modell-schnell").onchange = (ev) => {
@@ -1894,9 +1939,9 @@ $("#gem-pruefen").onclick = async () => {
     const modelle = await KI.modelleLaden(schluessel);
     if (!modelle.length) throw new Error("Für diesen Schlüssel sind keine passenden Modelle freigeschaltet.");
     const alt = KI.einstellungen();
-    const wahl = alt.wahl && modelle.some((m) => m.id === alt.wahl) ? alt.wahl : "auto";
+    const wahl = alt.wahl === "auto" || (alt.wahl && modelle.some((m) => m.id === alt.wahl)) ? alt.wahl : "lite";
     const wahlSchnell = alt.wahlSchnell && modelle.some((m) => m.id === alt.wahlSchnell) ? alt.wahlSchnell : "auto";
-    KI.speichereEinstellungen({ ...alt, schluessel, wahl, wahlSchnell, modelle });
+    KI.speichereEinstellungen({ ...alt, schluessel, wahl, wahlSchnell, modelle, v04: true, v041: true });
     renderEinstellungen();
     toast("Schlüssel gespeichert – suche jetzt die schnellste Verbindung …");
     $("#gem-test").click();

@@ -73,12 +73,14 @@ export async function modelleLaden(schluessel) {
 export const empfohlen = (liste) => (liste || []).slice().sort((a, b) => rang(a) - rang(b))[0];
 export const empfohlenSchnell = (liste) => (liste || []).filter((m) => /lite/i.test(m.id) && !istVorschau(m.id)).sort((a, b) => versionsNr(b.id) - versionsNr(a.id))[0];
 export function aktuellesModell(e = einstellungen(), stufe = "gut") {
-  if (stufe === "schnell") {
-    if (e.wahlSchnell && e.wahlSchnell !== "auto") return e.wahlSchnell;
-    return empfohlenSchnell(e.modelle)?.id || aktuellesModell(e, "gut");
-  }
-  if (e.wahl && e.wahl !== "auto") return e.wahl;
-  return empfohlen(e.modelle)?.id || "gemini-2.5-flash";
+  if (stufe === "schnell") return aktuellesModellSchnell(e);
+  if (!e.wahl || e.wahl === "lite") return aktuellesModellSchnell(e);
+  if (e.wahl !== "auto") return e.wahl;
+  return empfohlen(e.modelle)?.id || aktuellesModellSchnell(e);
+}
+function aktuellesModellSchnell(e) {
+  if (e.wahlSchnell && e.wahlSchnell !== "auto") return e.wahlSchnell;
+  return empfohlenSchnell(e.modelle)?.id || empfohlen(e.modelle)?.id || "gemini-2.5-flash-lite";
 }
 // Die App kann sich benachrichtigen lassen, wenn statt des vollen Modells Lite einspringt
 let ersatzHinweis = () => {};
@@ -139,7 +141,7 @@ async function frage(prompt, opt = {}) {
     return await frageModell(prompt, opt, aktuellesModell(e, stufe), opt.mitBeispielen);
   } catch (err) {
     const ersatz = aktuellesModell(e, "schnell");
-    if (stufe === "gut" && err.kontingent && ersatz !== aktuellesModell(e, "gut")) {
+    if (stufe === "gut" && !istAbbruch(err) && ersatz !== aktuellesModell(e, "gut")) {
       ersatzHinweis(ersatz);
       return frageModell(prompt, opt, ersatz, opt.mitBeispielen);
     }
@@ -207,6 +209,12 @@ async function frageModell(prompt, { json = false, temperatur = 0.7, denken = "m
     try {
       return JSON.parse(text.replace(/^```(json)?\s*|\s*```$/g, ""));
     } catch (err) {
+      // Abgeschnittene Antwort? Einmal mit mehr Platz nochmal
+      if (versuch < 2 && !body.mehr) {
+        body.mehr = true;
+        maxTokens *= 2;
+        continue;
+      }
       throw new Error("Die Antwort von Gemini war unvollständig. Bitte nochmal versuchen.");
     }
   }

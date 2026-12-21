@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Europack Newsletter Studio</title>
 <link rel="stylesheet" href="styles.css">
+<script>
+  // Design sofort setzen, damit beim Start nichts aufblitzt
+  try {
+    var d = Object.assign({ theme: "graphit", akzent: "rot", knopf: "standard", ecken: "standard", groesse: "normal", dichte: "normal", titel: "sans", animation: "an" }, JSON.parse(localStorage.getItem("ep_design_v1")) || {});
+    for (var k in d) document.documentElement.dataset[k] = d[k];
+    document.documentElement.dataset.hell = d.theme === "hell" || d.theme === "europack" ? "ja" : "nein";
+  } catch (e) {}
+</script>
 </head>
 <body>
 <div id="update-bar" class="update-bar" hidden></div>
@@ -120,6 +128,16 @@
   <div class="seite schmal">
     <h2>Einstellungen</h2>
     <div class="card">
+      <h3>Darstellung</h3>
+      <p class="muted">Wählen Sie ein Design – es gilt sofort und nur auf diesem Computer.</p>
+      <div class="design-raster" id="design-raster"></div>
+      <details class="mehr" id="design-mehr">
+        <summary>Einzeln anpassen (Farbe, Knöpfe, Ecken, Schrift …)</summary>
+        <div class="optionen" id="design-optionen"></div>
+        <div class="row-btns" style="margin-top:12px"><button class="btn-text" id="design-reset">Alles zurücksetzen</button></div>
+      </details>
+    </div>
+    <div class="card">
       <h3>KI-Hilfe einrichten</h3>
       <p class="muted">Einmalig nötig. Der Schlüssel bleibt nur auf diesem Computer – nicht im Newsletter, nicht auf GitHub. Kundendaten nie in die KI eingeben.</p>
       <ol class="schritte" id="ki-schritte">
@@ -141,7 +159,7 @@
         <div class="feld">
           <label>Für kurze Aufgaben (Betreff, Vorschautext, Umformulieren)</label>
           <select id="gem-modell-schnell"></select>
-          <span class="hilfe">Das volle Flash-Modell hat in der Gratis-Version nur ca. 20 Anfragen am Tag, Flash-Lite ca. 500. Ist das volle Modell aufgebraucht, springt automatisch Flash-Lite ein. Vorschau-Modelle sind oft überlastet.</span>
+          <span class="hilfe">Voreingestellt: Flash-Lite für alles (ca. 500 Anfragen am Tag in der Gratis-Version). Das volle Flash hat nur ca. 20 am Tag – klappt es nicht, springt automatisch Flash-Lite ein. Vorschau-Modelle sind oft überlastet.</span>
         </div>
       </details>
     </div>
