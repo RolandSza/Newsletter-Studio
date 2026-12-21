@@ -35,3 +35,17 @@ Benötigte Secrets im Repository: `TAURI_SIGNING_PRIVATE_KEY` und `TAURI_SIGNING
 - `src/` – Oberfläche (HTML, CSS, JavaScript), `email.js` erzeugt den Newsletter
 - `src-tauri/` – Mac-App-Rahmen (Tauri 2) mit Update-Funktion
 - `tests/` – automatische Tests (`npm test`)
+
+## Version 0.2.1
+- KI deutlich schneller: stabiles Flash-Modell automatisch, kaum „Nachdenken“, Zeitlimit 45 s, Abbrechen
+- KI-Ergebnisse in einer Seitenleiste neben dem Editor – weiterarbeiten während Gemini schreibt
+- KI-Korrektur mit „Übernehmen“ pro Fund und „Zeigen“
+- Newsletter in der Liste löschen (mit Rückgängig)
+- Handy-Vorschau scrollbar
+- Neue Bausteine: Produkt mit Text, Vorteile-Liste, Wichtiger Hinweis, Kundenstimme, Trennlinie
+- Übersichtlichere Bausteine (Erklärung, ↑ ↓), Baustein-Auswahl mit Vorschau, Kurzanleitung, aufgeräumte Einstellungen
+
+## Bauen: nur Windows oder alles
+GitHub → Actions → „App bauen und veröffentlichen“ → Run workflow → Auswahl:
+- **Nur Windows**: schnell, zum Testen. Die Mac-App bleibt auf ihrer Version.
+- **Mac und Windows**: fertige Version für alle – dafür immer eine neue Versionsnummer verwenden.

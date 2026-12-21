@@ -1,6 +1,6 @@
 import { buildEmail, buildText, gaTags, esc } from "./email.js";
 import { runChecks, pruefeBilder } from "./checks.js";
-import { BAUSTEINE, VORLAGEN, neuerBaustein } from "./vorlagen.js";
+import { BAUSTEINE, GRUPPEN, VORLAGEN, neuerBaustein } from "./vorlagen.js";
 import * as KI from "./gemini.js";
 import { vonShopLink, alleBilder, bildMerken, bildVergessen, eigeneBilder, inApp } from "./produkt.js";
 import { paketDateien, speichereOrdner, blogHtml, kannSpeichern } from "./export.js";
@@ -26,6 +26,7 @@ const lesen = (k, d) => {
 };
 let db = laden();
 let offen = new Set();
+let zuletztOffen = null;
 function laden() {
   const d = lesen(KEY, null);
   if (d && Array.isArray(d.newsletter)) return d;
@@ -128,12 +129,14 @@ function autoStand() {
 }
 
 // ============================================================ Hilfen
-function toast(msg, lang) {
+function toast(msg, lang, aktion) {
   const t = $("#toast");
-  t.textContent = msg;
+  t.innerHTML = `<span>${esc(msg)}</span>${aktion ? `<button class="toast-btn">${esc(aktion.text)}</button>` : ""}`;
   t.classList.add("show");
+  t.classList.toggle("mit-aktion", !!aktion);
+  if (aktion) t.querySelector(".toast-btn").onclick = () => (t.classList.remove("show"), aktion.fn());
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove("show"), lang ? 4500 : 2300);
+  toast.t = setTimeout(() => t.classList.remove("show"), aktion ? 8000 : lang ? 4500 : 2300);
 }
 async function kopieren(text, msg) {
   try {
@@ -185,6 +188,36 @@ function kiNoetig() {
   return false;
 }
 
+// Alte Einstellung (bis 0.2.0 wurde das neueste, oft langsame Vorschau-Modell fest gespeichert) → Automatisch
+(() => {
+  const e = KI.einstellungen();
+  if (e.schluessel && !e.wahl) {
+    delete e.modell;
+    e.wahl = "auto";
+    KI.speichereEinstellungen(e);
+  }
+})();
+
+// ============================================================ Kurzanleitung
+const KEY_INTRO = "ep_intro_v1";
+function einfuehrung(immer) {
+  if (!immer && localStorage.getItem(KEY_INTRO)) return;
+  modal(
+    "Willkommen im Newsletter Studio",
+    `<div class="intro">
+      <div class="intro-schritt"><b>1</b><div><strong>Newsletter wählen oder anlegen</strong><span>Links in der Liste – oder im Tab „Jahresplan“ auf „Anlegen“ klicken.</span></div></div>
+      <div class="intro-schritt"><b>2</b><div><strong>Texte und Bilder eintragen</strong><span>In der Mitte. Ein Klick auf einen Bereich in der Vorschau öffnet die passende Stelle. Bilder holen Sie per Shop-Link.</span></div></div>
+      <div class="intro-schritt"><b>3</b><div><strong>Mit ✦ KI-Hilfe schneller schreiben</strong><span>Vorschläge für Betreff und Vorschautext, Text aus Stichpunkten, KI-Korrektur. Die Ergebnisse erscheinen rechts – Sie können dabei weiterarbeiten.</span></div></div>
+      <div class="intro-schritt"><b>4</b><div><strong>Prüfen und exportieren</strong><span>Unten rechts: „Prüfen“, dann „Export-Paket“ oder „HTML kopieren“ für SuperMailer.</span></div></div>
+      <p class="hilfe">Alles wird automatisch gespeichert. Fehler lassen sich mit ↶ rückgängig machen. Diese Anleitung finden Sie jederzeit unter Einstellungen.</p>
+      <div class="row-btns"><button class="btn btn-primary" id="intro-ok">Los geht’s</button>${KI.istBereit() ? "" : `<button class="btn" id="intro-ki">KI-Hilfe einrichten</button>`}</div>
+    </div>`
+  );
+  localStorage.setItem(KEY_INTRO, "1");
+  $("#intro-ok").onclick = modalZu;
+  if ($("#intro-ki")) $("#intro-ki").onclick = () => (modalZu(), zeigeTab("einstellungen"));
+}
+
 // ============================================================ Tabs
 function zeigeTab(name) {
   $$(".tab").forEach((x) => x.classList.toggle("active", x.dataset.view === name));
@@ -205,13 +238,15 @@ function renderListe() {
     items
       .map(
         (n) => `<div class="nl-item ${n.id === db.aktiv ? "active" : ""}" data-id="${n.id}">
-        <div class="nl-titel">${esc(n.titel)}</div>
+        <div class="nl-titel"><span>${esc(n.titel)}</span><button class="nl-weg" data-weg="${n.id}" title="Newsletter löschen">✕</button></div>
         <div class="nl-meta"><span>${n.versand ? datumText(n.versand) : "ohne Datum"}</span><span class="status ${STATUS_KLASSE[n.status] || ""}">${esc(n.status)}</span></div>
       </div>`
       )
       .join("") || `<p class="muted">Nichts gefunden.</p>`;
 }
 $("#nl-liste").onclick = (e) => {
+  const weg = e.target.closest("[data-weg]");
+  if (weg) return nlLoeschen(weg.dataset.weg);
   const it = e.target.closest(".nl-item");
   if (!it) return;
   db.aktiv = it.dataset.id;
@@ -220,6 +255,33 @@ $("#nl-liste").onclick = (e) => {
   alles();
 };
 $("#suche").oninput = renderListe;
+// Löschen mit Rückfrage – und 8 Sekunden lang „Rückgängig“
+async function nlLoeschen(id) {
+  const n = db.newsletter.find((x) => x.id === id);
+  if (!n) return;
+  if (!(await frage(`Newsletter „${n.titel}“ löschen?`, "Löschen"))) return;
+  const pos = db.newsletter.indexOf(n);
+  const warAktiv = db.aktiv === id;
+  standSichern("Vor dem Löschen", n);
+  db.newsletter.splice(pos, 1);
+  if (!db.newsletter.length) db.newsletter.push(ausVorlage("leer"));
+  if (warAktiv) {
+    db.aktiv = db.newsletter[Math.min(pos, db.newsletter.length - 1)].id;
+    offen.clear();
+  }
+  speichern();
+  alles();
+  toast(`„${n.titel}“ gelöscht`, false, {
+    text: "Rückgängig",
+    fn: () => {
+      db.newsletter.splice(pos, 0, n);
+      if (warAktiv) db.aktiv = n.id;
+      speichern();
+      alles();
+      toast("Wiederhergestellt");
+    },
+  });
+}
 $("#btn-neu").onclick = () => {
   modal(
     "Neuer Newsletter",
@@ -269,7 +331,11 @@ function kurzInfo(b) {
     b.typ === "termine" ? (b.zeilen || []).map((z) => z.datum).filter(Boolean).join(" · ") :
     b.typ === "fotos3" ? (b.items || []).map((i) => i.titel).filter(Boolean).join(" · ") :
     b.typ === "foto" ? b.alt :
-    b.typ === "ps" ? b.text : "";
+    b.typ === "ps" ? b.text :
+    b.typ === "produkt" ? b.titel :
+    b.typ === "vorteile" ? (b.punkte || []).filter(Boolean).join(" · ") :
+    b.typ === "hinweis" ? b.titel || b.text :
+    b.typ === "zitat" ? b.name || b.text : "";
   return t ? esc(String(t).slice(0, 46)) : "";
 }
 
@@ -330,6 +396,42 @@ function bausteinBody(b, i) {
       return fotoItem(b, P, 0, true);
     case "fotos3":
       return (b.items || []).map((it, k) => fotoItem(it, `${P}items.${k}.`, k + 1, false)).join("") + check("Feiner Rahmen (für Fotos mit weißem Hintergrund)", P + "rahmen", b.rahmen);
+    case "produkt":
+      return (
+        `<div class="foto-item">
+          <div class="foto-thumb" style="background-image:url('${esc(b.url)}')"></div>
+          <div>
+            <div class="shoplink">
+              <input data-shoplink="${P}" placeholder="Shop-Link zum Produkt einfügen …">
+              <button class="btn btn-klein btn-primary" data-act="shop-holen" data-pfad="${P}" data-typ="produkt">Holen</button>
+              <button class="btn btn-klein" data-act="bibliothek" data-pfad="${P}">Bibliothek</button>
+            </div>
+            <span class="hilfe">„Holen“ übernimmt Foto, Name und Link automatisch.</span>
+          </div>
+        </div>` +
+        feld("Produktname", P + "titel", b.titel, { ph: "z. B. Kuchenbox mit Sichtfenster" }) +
+        feld("Kurzer Text", P + "text", b.text, { typ: "textarea", rows: 3, ph: "Wofür eignet es sich? Was ist besonders?" }) +
+        umformMenu(P + "text") +
+        `<div class="zwei">${feld("Link-Text", P + "linktext", b.linktext, { ph: "Zum Produkt" })}${feld("Link", P + "link", b.link, { ph: "https://www.europack-world.com/…" })}</div>` +
+        `<details class="mehr"><summary>Bild-Einstellungen</summary>${feld("Bild-Adresse", P + "url", b.url)}${feld("Alt-Text (für Blinde und wenn Bilder blockiert sind)", P + "alt", b.alt)}${check("Feiner Rahmen (für Fotos mit weißem Hintergrund)", P + "rahmen", b.rahmen)}</details>`
+      );
+    case "vorteile":
+      return (
+        feld("Titel darüber (optional)", P + "titel", b.titel, { ph: "z. B. Darum Europack" }) +
+        `<label class="mini-label">Punkte (leere Zeilen werden nicht angezeigt)</label>` +
+        [0, 1, 2, 3].map((k) => `<div class="zeile zeile-1"><span class="haken">✓</span><input data-p="${P}punkte.${k}" value="${esc((b.punkte || [])[k] || "")}" placeholder="${k < 3 ? "Kurzer Vorteil …" : "optional"}"></div>`).join("") +
+        `<span class="hilfe">Kurz halten – höchstens eine Zeile pro Punkt. Nur was stimmt.</span>`
+      );
+    case "hinweis":
+      return feld("Titel (rot)", P + "titel", b.titel, { ph: "z. B. Nur noch bis 22.02.2027" }) + feld("Text", P + "text", b.text, { typ: "textarea", rows: 3 }) + umformMenu(P + "text");
+    case "zitat":
+      return (
+        feld("Was hat der Kunde gesagt?", P + "text", b.text, { typ: "textarea", rows: 3, ph: "Ohne Anführungszeichen – die kommen automatisch." }) +
+        feld("Name / Firma", P + "name", b.name, { ph: "z. B. Bäckerei Muster, Wels" }) +
+        `<span class="hilfe">Nur echte Bewertungen verwenden, z. B. von der Bewertungsseite im Shop (europack-world.com/Bewertungen), und vorher fragen, ob der Name genannt werden darf.</span>`
+      );
+    case "trenner":
+      return `<p class="hilfe" style="margin:0">Eine feine Linie. Keine Einstellungen nötig.</p>`;
   }
   return "";
 }
@@ -343,13 +445,21 @@ function renderEditor() {
       (b, i) => `<div class="bs ${offen.has(b.id) ? "offen" : ""} ${b.aktiv === false ? "aus" : ""}" data-bid="${b.id}" data-i="${i}">
       <div class="bs-kopf" data-act="toggle" data-i="${i}">
         <span class="griff" draggable="true" data-drag="${i}" title="Ziehen zum Verschieben">⋮⋮</span>
-        <span class="pfeil">▸</span>
+        <span class="bs-symbol">${esc(BAUSTEINE[b.typ]?.symbol || "")}</span>
         <span class="bs-name">${esc(BAUSTEINE[b.typ]?.name || b.typ)}<span class="bs-vorschau">${kurzInfo(b)}</span></span>
-        <label class="schalter" title="Anzeigen / ausblenden" data-stop><input type="checkbox" data-p="b.${i}.aktiv" ${b.aktiv !== false ? "checked" : ""}><span></span></label>
-        <button class="btn-text" data-act="kopie" data-i="${i}" title="Duplizieren">⧉</button>
-        <button class="btn-text gefahr" data-act="weg" data-i="${i}" title="Entfernen">✕</button>
+        <label class="schalter" title="${b.aktiv !== false ? "Wird angezeigt – klicken zum Ausblenden" : "Ausgeblendet – klicken zum Anzeigen"}" data-stop><input type="checkbox" data-p="b.${i}.aktiv" ${b.aktiv !== false ? "checked" : ""}><span></span></label>
+        <span class="pfeil">▸</span>
       </div>
-      <div class="bs-body">${bausteinBody(b, i)}</div>
+      <div class="bs-body">
+        <p class="bs-was">${esc(BAUSTEINE[b.typ]?.was || "")}</p>
+        ${bausteinBody(b, i)}
+        <div class="bs-fuss">
+          <button class="btn-text" data-act="hoch" data-i="${i}" ${i === 0 ? "disabled" : ""}>↑ Nach oben</button>
+          <button class="btn-text" data-act="runter" data-i="${i}" ${i === n.bausteine.length - 1 ? "disabled" : ""}>↓ Nach unten</button>
+          <button class="btn-text" data-act="kopie" data-i="${i}">⧉ Duplizieren</button>
+          <button class="btn-text gefahr" data-act="weg" data-i="${i}">✕ Entfernen</button>
+        </div>
+      </div>
     </div>`
     )
     .join("");
@@ -365,20 +475,20 @@ function renderEditor() {
     </div>
     ${planInfo ? `<div class="plan-hinweis"><strong>Aus dem Jahresplan (Nr. ${planInfo.nr}):</strong> ${esc(planInfo.thema)}${planInfo.mechanik ? ` · ${esc(planInfo.mechanik)}` : ""}${planInfo.notiz ? `<br><span class="muted">${esc(planInfo.notiz)}</span>` : ""}</div>` : ""}
     <div class="sektion">
-      <h3>Grunddaten</h3>
+      <h3>1 · Grunddaten</h3>
       <div class="zwei">${feld("Versanddatum", "versand", n.versand, { typ: "date" })}${feld("Status", "status", n.status, { typ: "select", optionen: STATUS })}</div>
-      <div class="zwei">${feld("Zielgruppe / Liste", "zielgruppe", n.zielgruppe, { ph: "z. B. Alle Kunden" })}${feld("Thema (für GA-Kampagne)", "thema", n.thema, { ph: "z. B. Ostern_Baecker" })}</div>
+      <div class="zwei">${feld("Empfänger (Liste in SuperMailer)", "zielgruppe", n.zielgruppe, { ph: "z. B. Alle Kunden" })}${feld("Kurzname für die Auswertung", "thema", n.thema, { ph: "z. B. Ostern_Baecker" })}</div>
+      <span class="hilfe">Der Kurzname landet in den GA-Tags, damit man später in Google Analytics sieht, was dieser Newsletter gebracht hat.</span>
     </div>
     <div class="sektion">
-      <h3>Postfach</h3>
+      <h3>2 · So erscheint er im Postfach</h3>
       ${feld("Betreff", "betreff", n.betreff, { max: 45, ki: "betreff", kiText: "Vorschläge", hilfe: "Kurz, damit er am Handy ganz sichtbar ist. Höchstens ein Emoji am Ende." })}
       ${feld("Vorschautext", "preheader", n.preheader, { typ: "textarea", rows: 2, max: 110, min: 80, ki: "preheader", kiText: "Vorschläge", hilfe: "Steht im Postfach neben dem Betreff. Ideal 80–110 Zeichen." })}
     </div>
     <div class="sektion">
-      <h3>Inhalt <span class="h3-tipp">Tipp: in der Vorschau auf einen Bereich klicken</span></h3>
+      <h3>3 · Inhalt <span class="h3-tipp">Baustein anklicken zum Bearbeiten – oder direkt in der Vorschau</span></h3>
       <div id="bs-liste">${bs}</div>
-      <button class="btn btn-block" data-act="plus">+ Baustein hinzufügen</button>
-      <div class="plus-menu" id="plus-menu" hidden>${Object.entries(BAUSTEINE).map(([k, v]) => `<button class="plus-item" data-act="neu" data-typ="${k}"><strong>${esc(v.name)}</strong><span>${esc(v.hilfe)}</span></button>`).join("")}</div>
+      <button class="btn btn-block btn-plus" data-act="plus">+ Baustein hinzufügen</button>
     </div>`;
   undoKnoepfe();
 }
@@ -453,33 +563,33 @@ $("#editor").addEventListener("click", async (e) => {
     case "toggle": {
       if (e.target.closest("button,.griff")) return;
       const id = bs[i].id;
-      offen.has(id) ? offen.delete(id) : offen.add(id);
+      offen.has(id) ? offen.delete(id) : (offen.add(id), (zuletztOffen = id));
       el.closest(".bs").classList.toggle("offen");
       return;
     }
     case "undo": return zurueck("undo");
     case "redo": return zurueck("redo");
     case "verlauf": return zeigeVerlauf();
-    case "plus": $("#plus-menu").hidden = !$("#plus-menu").hidden; return;
+    case "plus": return bausteinAuswahl();
     case "ki-stichpunkte": return kiStichpunkte(i);
     case "shop-holen": return shopHolen(el);
     case "bibliothek": return bibliothekWaehlen(el.dataset.pfad, !!el.dataset.gross);
   }
-  if (act === "weg" && !(await frage(`Baustein „${BAUSTEINE[bs[i].typ]?.name}“ entfernen?\n(Lässt sich mit „Rückgängig“ zurückholen.)`, "Entfernen"))) return;
-  if (act === "nl-weg" && !(await frage(`Newsletter „${n.titel}“ wirklich löschen?`, "Löschen"))) return;
+  if (act === "nl-weg") return nlLoeschen(n.id);
+  if (["hoch", "runter", "kopie", "weg", "zeile-neu", "zeile-weg", "nl-kopie"].indexOf(act) < 0) return;
   merkeVorher();
   if (act === "kopie") {
     const c = JSON.parse(JSON.stringify(bs[i]));
     c.id = neueId("b");
     bs.splice(i + 1, 0, c);
   }
-  if (act === "weg") bs.splice(i, 1);
-  if (act === "neu") {
-    const b = neuerBaustein(el.dataset.typ);
-    const gruss = bs.findIndex((x) => x.typ === "gruss");
-    bs.splice(gruss >= 0 ? gruss : bs.length, 0, b);
-    offen.add(b.id);
+  if (act === "weg") {
+    const name = BAUSTEINE[bs[i].typ]?.name || "Baustein";
+    bs.splice(i, 1);
+    setTimeout(() => toast(`„${name}“ entfernt`, false, { text: "Rückgängig", fn: () => zurueck("undo") }), 0);
   }
+  if (act === "hoch" && i > 0) [bs[i - 1], bs[i]] = [bs[i], bs[i - 1]];
+  if (act === "runter" && i < bs.length - 1) [bs[i + 1], bs[i]] = [bs[i], bs[i + 1]];
   if (act === "zeile-neu") bs[i].zeilen.push({ datum: "", text: "" });
   if (act === "zeile-weg") bs[i].zeilen.splice(Number(el.dataset.k), 1);
   if (act === "nl-kopie") {
@@ -492,18 +602,61 @@ $("#editor").addEventListener("click", async (e) => {
     db.aktiv = c.id;
     toast("Kopie angelegt");
   }
-  if (act === "nl-weg") {
-    standSichern("Vor dem Löschen", n);
-    db.newsletter = db.newsletter.filter((x) => x.id !== n.id);
-    if (!db.newsletter.length) db.newsletter.push(ausVorlage("leer"));
-    db.aktiv = db.newsletter[0].id;
-    toast("Gelöscht");
-  }
   n.geaendert = Date.now();
   speichern();
   alles();
 });
 
+// ---------- Baustein hinzufügen ----------
+const MINI = {
+  foto: `<i class="m-bild gross"></i>`,
+  fotos3: `<span class="m-reihe"><i class="m-bild"></i><i class="m-bild"></i><i class="m-bild"></i></span>`,
+  produkt: `<span class="m-reihe"><i class="m-bild"></i><span class="m-spalte"><i class="m-titel"></i><i class="m-zeile"></i><i class="m-zeile kurz rot"></i></span></span>`,
+  einleitung: `<i class="m-zeile kurz rot"></i><i class="m-titel"></i><i class="m-zeile"></i><i class="m-zeile"></i>`,
+  text: `<i class="m-zeile"></i><i class="m-zeile"></i><i class="m-zeile kurz"></i>`,
+  vorteile: `<span class="m-li"><b>✓</b><i class="m-zeile"></i></span><span class="m-li"><b>✓</b><i class="m-zeile"></i></span><span class="m-li"><b>✓</b><i class="m-zeile kurz"></i></span>`,
+  termine: `<span class="m-tab"><i class="m-zeile kurz rot"></i><i class="m-zeile"></i></span><span class="m-tab"><i class="m-zeile kurz"></i><i class="m-zeile"></i></span>`,
+  hinweis: `<span class="m-kasten rand"><i class="m-zeile kurz rot"></i><i class="m-zeile"></i></span>`,
+  button: `<i class="m-knopf"></i>`,
+  zitat: `<span class="m-zitat"><i class="m-zeile"></i><i class="m-zeile kurz"></i></span>`,
+  trenner: `<i class="m-linie"></i>`,
+  infobox: `<span class="m-kasten"><i class="m-zeile kurz"></i><i class="m-zeile"></i></span>`,
+  gruss: `<i class="m-zeile kurz"></i><i class="m-titel kurz"></i>`,
+  ps: `<i class="m-linie"></i><i class="m-zeile"></i>`,
+};
+function bausteinAuswahl() {
+  const n = aktiv();
+  const ref = n.bausteine.find((b) => b.id === zuletztOffen && offen.has(b.id));
+  const wo = ref ? `nach „${BAUSTEINE[ref.typ]?.name}“` : "vor dem Gruß";
+  modal(
+    "Baustein hinzufügen",
+    `<p class="muted" style="margin-top:0">Wird ${esc(wo)} eingefügt. Verschieben geht danach mit ↑ ↓ oder durch Ziehen.</p>` +
+      GRUPPEN.map(
+        (g) => `<h4 class="gruppe">${g}</h4><div class="auswahl-raster">${Object.entries(BAUSTEINE)
+          .filter(([, v]) => v.gruppe === g)
+          .map(([k, v]) => `<button class="auswahl-karte" data-typ="${k}"><span class="mini">${MINI[k] || ""}</span><strong>${esc(v.name)}</strong><span>${esc(v.hilfe)}</span></button>`)
+          .join("")}</div>`
+      ).join(""),
+    true
+  );
+  $("#modal-body").onclick = (e) => {
+    const k = e.target.closest(".auswahl-karte");
+    if (!k) return;
+    merkeVorher();
+    const bs = n.bausteine;
+    const b = neuerBaustein(k.dataset.typ);
+    let pos = ref ? bs.indexOf(ref) + 1 : bs.findIndex((x) => x.typ === "gruss");
+    if (pos < 0) pos = bs.length;
+    bs.splice(pos, 0, b);
+    offen.add(b.id);
+    zuletztOffen = b.id;
+    n.geaendert = Date.now();
+    speichern();
+    modalZu();
+    alles();
+    setTimeout(() => oeffneBaustein(b.id), 50);
+  };
+}
 // ---------- Bausteine ziehen ----------
 let ziehVon = null;
 $("#editor").addEventListener("dragstart", (e) => {
@@ -562,7 +715,10 @@ async function shopHolen(btn) {
     const ziel = holePfad(n, pfad);
     ziel.url = p.bild;
     ziel.link = p.link;
-    if (btn.dataset.gross) ziel.alt = ziel.alt || p.titel;
+    if (btn.dataset.typ === "produkt") {
+      ziel.titel = String(p.titel).slice(0, 70);
+      ziel.alt = p.titel;
+    } else if (btn.dataset.gross) ziel.alt = ziel.alt || p.titel;
     else {
       ziel.titel = kurzName(p.titel);
       ziel.alt = p.titel;
@@ -594,7 +750,10 @@ function bibliothekWaehlen(pfad, gross) {
     const ziel = holePfad(n, pfad);
     ziel.url = b.url;
     ziel.link = b.link || ziel.link;
-    if (gross) ziel.alt = b.titel;
+    if (ziel.typ === "produkt") {
+      ziel.titel = ziel.titel || b.titel;
+      ziel.alt = b.titel;
+    } else if (gross) ziel.alt = b.titel;
     else {
       ziel.titel = kurzName(b.titel);
       ziel.alt = b.titel;
@@ -608,97 +767,264 @@ function bibliothekWaehlen(pfad, gross) {
   };
 }
 
-// ============================================================ KI
-async function kiVorschlaege(art, pfad) {
-  if (!kiNoetig()) return;
-  const n = aktiv();
-  modal(art === "betreff" ? "Betreff-Vorschläge" : "Vorschautext-Vorschläge", laedt());
-  try {
-    const liste = art === "betreff" ? await KI.betreffVorschlaege(n) : await KI.vorschautextVorschlaege(n);
-    const max = art === "betreff" ? 45 : 110;
-    $("#modal-body").innerHTML =
-      `<p class="muted" style="margin-top:0">Klicken zum Übernehmen.</p>` +
-      liste.map((t, k) => `<button class="vorschlag" data-k="${k}"><span>${esc(t)}</span><span class="zaehler ${t.length > max ? "zu-lang" : ""}">${t.length}</span></button>`).join("") +
-      `<div class="row-btns" style="margin-top:10px"><button class="btn" id="ki-nochmal">Neue Vorschläge</button></div>`;
-    $("#modal-body").onclick = (e) => {
-      if (e.target.id === "ki-nochmal") return kiVorschlaege(art, pfad);
-      const v = e.target.closest(".vorschlag");
-      if (!v) return;
-      modalZu();
-      feldAktualisieren(pfad, liste[Number(v.dataset.k)]);
-      toast("Übernommen");
-    };
-  } catch (err) {
-    $("#modal-body").innerHTML = `<p class="fehler">${esc(err.message)}</p>`;
+// ============================================================ KI (Seitenleiste)
+// Ergebnisse erscheinen neben dem Editor – man kann lesen und gleichzeitig ausbessern.
+// Es läuft immer nur eine Anfrage; eine neue bricht die alte ab, alte Antworten werden verworfen.
+let kiJob = null;
+let kiZaehler = 0;
+function kiPanel(titel) {
+  const p = $("#ki-panel");
+  $("#ki-titel").textContent = titel;
+  // Werkzeugleiste oben und Export-Leiste unten bleiben frei
+  p.style.top = $(".vorschau-bar").offsetHeight + "px";
+  p.style.bottom = $(".export").offsetHeight + "px";
+  p.hidden = false;
+  return $("#ki-body");
+}
+function kiAbbrechen() {
+  if (kiJob) {
+    kiJob.ctl.abort();
+    clearInterval(kiJob.uhr);
+    kiJob = null;
   }
 }
+function kiZu() {
+  kiAbbrechen();
+  $("#ki-panel").hidden = true;
+}
+$("#ki-x").onclick = kiZu;
 
-async function kiUmformulieren(pfad, art) {
-  if (!kiNoetig()) return;
-  const alt = holePfad(aktiv(), pfad) || "";
-  if (!String(alt).trim()) return toast("Das Feld ist noch leer");
-  modal(`Text: ${KI.UMFORMULIEREN[art]}`, laedt(), true);
+// Startet eine KI-Anfrage mit Sekundenanzeige und Abbrechen-Knopf
+async function kiLauf(titel, text, arbeit, zeigen, nochmal) {
+  kiAbbrechen();
+  const body = kiPanel(titel);
+  const ctl = new AbortController();
+  const id = ++kiZaehler;
+  const t0 = Date.now();
+  body.innerHTML = `<div class="ki-laedt"><span class="spinner"></span><div><div>${esc(text)}</div><div class="muted"><span id="ki-sek">0</span> Sekunden</div></div><button class="btn btn-klein" id="ki-stop">Abbrechen</button></div>`;
+  const uhr = setInterval(() => {
+    const el = $("#ki-sek");
+    if (el && kiJob?.id === id) el.textContent = Math.round((Date.now() - t0) / 1000);
+  }, 500);
+  kiJob = { id, ctl, uhr };
+  $("#ki-stop").onclick = () => {
+    kiAbbrechen();
+    body.innerHTML = `<p class="muted">Abgebrochen.</p>${nochmal ? `<button class="btn" id="ki-nochmal">Nochmal versuchen</button>` : ""}`;
+    if (nochmal) $("#ki-nochmal").onclick = nochmal;
+  };
   try {
-    const neu = await KI.umformulieren(alt, art);
-    $("#modal-body").innerHTML = `<div class="vergleich"><div><div class="muted">Bisher</div><div class="vg-text">${esc(alt)}</div></div><div><div class="muted">Neu</div><div class="vg-text neu">${esc(neu)}</div></div></div>
-      <div class="row-btns" style="margin-top:12px"><button class="btn btn-primary" id="um-ok">Übernehmen</button><button class="btn" id="um-nein">Verwerfen</button></div>`;
-    $("#um-ok").onclick = () => (modalZu(), feldAktualisieren(pfad, neu), toast("Übernommen – mit Rückgängig zurückholbar"));
-    $("#um-nein").onclick = modalZu;
+    const r = await arbeit(ctl.signal);
+    if (kiJob?.id !== id) return;
+    clearInterval(uhr);
+    kiJob = null;
+    zeigen(r, body, Math.round((Date.now() - t0) / 1000));
   } catch (err) {
-    $("#modal-body").innerHTML = `<p class="fehler">${esc(err.message)}</p>`;
+    if (kiJob?.id !== id || KI.istAbbruch(err)) return;
+    clearInterval(uhr);
+    kiJob = null;
+    body.innerHTML = `<p class="fehler">${esc(err.message)}</p>${nochmal ? `<button class="btn" id="ki-nochmal">Nochmal versuchen</button>` : ""}`;
+    if (nochmal) $("#ki-nochmal").onclick = nochmal;
   }
+}
+const dauer = (s) => `<span class="ki-dauer">fertig in ${s} s</span>`;
+
+// Wert in einen bestimmten Newsletter schreiben (auch wenn inzwischen ein anderer offen ist)
+function setzeWert(nlId, pfad, wert) {
+  const n = db.newsletter.find((x) => x.id === nlId);
+  if (!n) return false;
+  if (n.id !== aktiv().id) {
+    db.aktiv = n.id;
+    offen.clear();
+  }
+  merkeVorher();
+  setzePfad(n, pfad, wert);
+  n.geaendert = Date.now();
+  const m = pfad.match(/^b\.(\d+)\./);
+  if (m && n.bausteine[Number(m[1])]) offen.add(n.bausteine[Number(m[1])].id);
+  speichern();
+  alles();
+  return true;
+}
+// Feld im Editor zeigen und markieren
+function zeigeFeld(pfad, markiere) {
+  const m = pfad.match(/^b\.(\d+)\./);
+  const n = aktiv();
+  if (m && n.bausteine[Number(m[1])]) {
+    const id = n.bausteine[Number(m[1])].id;
+    if (!offen.has(id)) {
+      offen.add(id);
+      $(`#editor .bs[data-bid="${id}"]`)?.classList.add("offen");
+    }
+  }
+  const el = $(`#editor [data-p="${pfad}"]`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  setTimeout(() => {
+    el.focus({ preventScroll: true });
+    const i = markiere ? String(el.value).indexOf(markiere) : -1;
+    if (i >= 0 && el.setSelectionRange) el.setSelectionRange(i, i + markiere.length);
+  }, 350);
+}
+
+function kiVorschlaege(art, pfad) {
+  if (!kiNoetig()) return;
+  const n = aktiv();
+  const nlId = n.id;
+  const max = art === "betreff" ? 45 : 110;
+  const nochmal = () => kiVorschlaege(art, pfad);
+  kiLauf(
+    art === "betreff" ? "Betreff-Vorschläge" : "Vorschautext-Vorschläge",
+    "Gemini schreibt Vorschläge …",
+    (signal) => (art === "betreff" ? KI.betreffVorschlaege(n, signal) : KI.vorschautextVorschlaege(n, signal)),
+    (liste, body, s) => {
+      body.innerHTML =
+        `<p class="muted ki-zeile">Klicken übernimmt den Vorschlag. ${dauer(s)}</p>` +
+        liste.map((t, k) => `<button class="vorschlag" data-k="${k}"><span>${esc(t)}</span><span class="zaehler ${t.length > max ? "zu-lang" : ""}">${t.length}</span></button>`).join("") +
+        `<button class="btn" id="ki-neu">Neue Vorschläge</button>`;
+      body.onclick = (e) => {
+        if (e.target.id === "ki-neu") return nochmal();
+        const v = e.target.closest(".vorschlag");
+        if (!v) return;
+        setzeWert(nlId, pfad, liste[Number(v.dataset.k)]);
+        $$(".vorschlag", body).forEach((x) => x.classList.toggle("gewaehlt", x === v));
+        toast("Übernommen – mit ↶ zurückholbar");
+      };
+    },
+    nochmal
+  );
+}
+
+function kiUmformulieren(pfad, art) {
+  if (!kiNoetig()) return;
+  const n = aktiv();
+  const nlId = n.id;
+  const alt = holePfad(n, pfad) || "";
+  if (!String(alt).trim()) return toast("Das Feld ist noch leer");
+  const nochmal = () => kiUmformulieren(pfad, art);
+  kiLauf(
+    `Text: ${KI.UMFORMULIEREN[art]}`,
+    "Gemini formuliert um …",
+    (signal) => KI.umformulieren(alt, art, signal),
+    (neu, body, s) => {
+      body.innerHTML = `<p class="muted ki-zeile">Vergleichen und übernehmen. ${dauer(s)}</p>
+        <div class="muted klein">Bisher</div><div class="vg-text">${esc(alt)}</div>
+        <div class="muted klein" style="margin-top:10px">Neu</div><div class="vg-text neu">${esc(neu)}</div>
+        <div class="row-btns" style="margin-top:12px"><button class="btn btn-primary" id="um-ok">Übernehmen</button><button class="btn" id="um-nochmal">Nochmal</button></div>`;
+      body.onclick = (e) => {
+        if (e.target.id === "um-ok") {
+          setzeWert(nlId, pfad, neu);
+          body.innerHTML = `<p class="ki-ok">✓ Übernommen – mit ↶ zurückholbar.</p>`;
+        }
+        if (e.target.id === "um-nochmal") nochmal();
+      };
+    },
+    nochmal
+  );
 }
 
 function kiStichpunkte(i) {
   if (!kiNoetig()) return;
   const n = aktiv();
+  const nlId = n.id;
+  const bid = n.bausteine[i]?.id;
   const p = n.planNr ? plan().find((x) => x.nr === n.planNr) : null;
   const vorbelegt = p ? [p.thema, p.anlass, p.produkt && "Produkte: " + p.produkt, p.cta && "Ziel: " + p.cta, p.mechanik].filter(Boolean).join("\n") : "";
-  modal(
-    "Text aus Stichpunkten",
-    `<div class="feld"><label>Worum geht es? Stichpunkte genügen.</label><textarea id="sp-text" rows="7" placeholder="z. B.&#10;Ostern 28.03.2027&#10;Bäckereien und Konditoreien&#10;bedruckte Verpackung bis 01.02. anfragen, Kleinmengen bis 22.02.&#10;neutrale Ware ab Lager 1–3 Werktage">${esc(vorbelegt)}</textarea><span class="hilfe">Nur Angaben, die stimmen – die KI erfindet keine Preise oder Fristen, sondern schreibt [bitte ergänzen].</span></div>
+  kiAbbrechen();
+  const body = kiPanel("Text aus Stichpunkten");
+  body.innerHTML = `<div class="feld"><label>Worum geht es? Stichpunkte genügen.</label><textarea id="sp-text" rows="7" placeholder="z. B.&#10;Ostern 28.03.2027&#10;Bäckereien und Konditoreien&#10;bedruckte Verpackung bis 01.02. anfragen">${esc(vorbelegt)}</textarea><span class="hilfe">Nur Angaben, die stimmen – die KI erfindet keine Preise oder Fristen, sondern schreibt [bitte ergänzen].</span></div>
      <div class="feld"><label>Länge</label><select id="sp-laenge"><option value="kurz">Kurz</option><option value="mittel" selected>Mittel</option><option value="lang">Ausführlich</option></select></div>
-     <button class="btn btn-primary" id="sp-go">✦ Schreiben</button><div id="sp-erg"></div>`,
-    true
-  );
-  $("#sp-go").onclick = async () => {
+     <button class="btn btn-primary" id="sp-go">✦ Schreiben</button>`;
+  body.onclick = null;
+  $("#sp-go").onclick = () => {
     const sp = $("#sp-text").value.trim();
     if (!sp) return toast("Bitte Stichpunkte eingeben");
-    $("#sp-erg").innerHTML = laedt();
-    try {
-      const r = await KI.textAusStichpunkten(n, sp, $("#sp-laenge").value);
-      $("#sp-erg").innerHTML = `<div class="vg-text neu" style="margin-top:12px"><div class="dach">${esc(r.dachzeile)}</div><div class="ueb">${esc(r.ueberschrift)}</div><p style="white-space:pre-line">Liebe Kundinnen und Kunden,\n\n${esc(r.text)}</p></div>
-        <div class="row-btns" style="margin-top:10px"><button class="btn btn-primary" id="sp-ok">Übernehmen</button><button class="btn" id="sp-nochmal">Nochmal schreiben</button></div>`;
-      $("#sp-nochmal").onclick = () => $("#sp-go").click();
-      $("#sp-ok").onclick = () => {
-        merkeVorher();
-        Object.assign(n.bausteine[i], { dachzeile: r.dachzeile, ueberschrift: r.ueberschrift, text: r.text });
-        speichern();
-        modalZu();
-        renderEditor();
-        renderVorschau();
-        toast("Übernommen – mit Rückgängig zurückholbar");
-      };
-    } catch (err) {
-      $("#sp-erg").innerHTML = `<p class="fehler">${esc(err.message)}</p>`;
-    }
+    const laenge = $("#sp-laenge").value;
+    kiLauf(
+      "Text aus Stichpunkten",
+      "Gemini schreibt den Text …",
+      (signal) => KI.textAusStichpunkten(n, sp, laenge, signal),
+      (r, body2, s) => {
+        body2.innerHTML = `<p class="muted ki-zeile">${dauer(s)}</p><div class="vg-text neu"><div class="dach">${esc(r.dachzeile)}</div><div class="ueb">${esc(r.ueberschrift)}</div><p style="white-space:pre-line;margin:0">Liebe Kundinnen und Kunden,\n\n${esc(r.text)}</p></div>
+          <div class="row-btns" style="margin-top:10px"><button class="btn btn-primary" id="sp-ok">Übernehmen</button><button class="btn" id="sp-zurueck">Stichpunkte ändern</button></div>`;
+        body2.onclick = (e) => {
+          if (e.target.id === "sp-zurueck") return kiStichpunkte(i);
+          if (e.target.id !== "sp-ok") return;
+          const nl = db.newsletter.find((x) => x.id === nlId);
+          const idx = nl?.bausteine.findIndex((b) => b.id === bid);
+          if (!nl || idx < 0) return toast("Der Baustein existiert nicht mehr");
+          if (nl.id !== aktiv().id) db.aktiv = nl.id;
+          merkeVorher();
+          Object.assign(nl.bausteine[idx], { dachzeile: r.dachzeile, ueberschrift: r.ueberschrift, text: r.text });
+          offen.add(bid);
+          speichern();
+          alles();
+          body2.innerHTML = `<p class="ki-ok">✓ Übernommen – mit ↶ zurückholbar.</p>`;
+        };
+      },
+      () => kiStichpunkte(i)
+    );
   };
 }
 
-$("#btn-ki-pruefen").onclick = async () => {
+function kiKorrektur() {
   if (!kiNoetig()) return;
-  modal("KI-Korrektur", laedt("Gemini liest Korrektur …"), true);
-  try {
-    const r = await KI.pruefen(aktiv());
-    $("#modal-body").innerHTML =
-      (r.gesamt ? `<p style="margin-top:0"><strong>${esc(r.gesamt)}</strong></p>` : "") +
-      (r.funde.length
-        ? `<table class="funde"><tr><th>Stelle</th><th>Problem</th><th>Vorschlag</th></tr>${r.funde.map((f) => `<tr><td>„${esc(f.stelle)}“</td><td>${esc(f.problem)}</td><td class="neu">${esc(f.vorschlag)}</td></tr>`).join("")}</table><p class="hilfe">Die KI kann sich irren – bitte jeden Vorschlag selbst prüfen und im Editor ändern.</p>`
-        : `<p>Keine Fehler gefunden.</p>`);
-  } catch (err) {
-    $("#modal-body").innerHTML = `<p class="fehler">${esc(err.message)}</p>`;
-  }
-};
+  const n = aktiv();
+  const nlId = n.id;
+  kiLauf(
+    "KI-Korrektur",
+    "Gemini liest Korrektur …",
+    (signal) => KI.pruefen(n, signal),
+    (r, body, s) => {
+      const f = r.funde;
+      body.innerHTML =
+        `<p class="ki-zeile">${r.gesamt ? `<strong>${esc(r.gesamt)}</strong> ` : ""}${dauer(s)}</p>` +
+        (f.length
+          ? `<div class="row-btns" style="margin-bottom:10px">${f.filter((x) => x.passt).length > 1 ? `<button class="btn btn-primary btn-klein" id="kk-alle">Alle ${f.filter((x) => x.passt).length} übernehmen</button>` : ""}</div>` +
+            f
+              .map(
+                (x, k) => `<div class="fund" data-k="${k}">
+                  <div class="fund-kopf"><span class="fund-feld">${esc(x.feldname)}</span><span class="muted">${esc(x.problem)}</span></div>
+                  <div class="fund-text"><span class="alt">${esc(x.alt)}</span> → <span class="neu">${esc(x.neu) || "<em>(entfernen)</em>"}</span></div>
+                  <div class="row-btns">${x.passt ? `<button class="btn btn-klein btn-primary" data-a="ok">Übernehmen</button>` : `<span class="muted klein">Stelle nicht eindeutig – bitte selbst ändern</span>`}<button class="btn btn-klein" data-a="zeigen">Zeigen</button><button class="btn-text btn-klein" data-a="ignorieren">Ignorieren</button></div>
+                </div>`
+              )
+              .join("") +
+            `<p class="hilfe">Die KI kann sich irren – „Übernehmen“ lässt sich mit ↶ rückgängig machen.</p>`
+          : `<p class="ki-ok">✓ Keine Fehler gefunden.</p>`) +
+        `<button class="btn" id="kk-neu" style="margin-top:8px">Nochmal prüfen</button>`;
+      const uebernehmen = (k) => {
+        const x = f[k];
+        const nl = db.newsletter.find((y) => y.id === nlId);
+        const wert = String(holePfad(nl, x.pfad) ?? "");
+        if (!wert.includes(x.alt)) return false;
+        setzeWert(nlId, x.pfad, wert.replace(x.alt, x.neu));
+        const el = $(`.fund[data-k="${k}"]`, body);
+        el.classList.add("erledigt");
+        el.querySelector(".row-btns").innerHTML = `<span class="ki-ok klein">✓ übernommen</span>`;
+        return true;
+      };
+      body.onclick = (e) => {
+        if (e.target.id === "kk-neu") return kiKorrektur();
+        if (e.target.id === "kk-alle") {
+          let z = 0;
+          f.forEach((x, k) => !$(`.fund[data-k="${k}"]`, body).classList.contains("erledigt") && x.passt && uebernehmen(k) && z++);
+          e.target.remove();
+          return toast(`${z} Korrekturen übernommen – mit ↶ zurückholbar`);
+        }
+        const btn = e.target.closest("[data-a]");
+        if (!btn) return;
+        const k = Number(btn.closest(".fund").dataset.k);
+        if (btn.dataset.a === "ok") {
+          if (!uebernehmen(k)) toast("Die Stelle wurde inzwischen geändert");
+        }
+        if (btn.dataset.a === "zeigen") zeigeFeld(f[k].pfad, f[k].alt);
+        if (btn.dataset.a === "ignorieren") btn.closest(".fund").remove();
+      };
+    },
+    kiKorrektur
+  );
+}
+$("#btn-ki-pruefen").onclick = kiKorrektur;
 
 // ============================================================ Vorschau
 let vTimer;
@@ -715,9 +1041,11 @@ function renderVorschau() {
   if (letzteVorschauId !== n.id) $(".buehne").scrollTop = 0;
   letzteVorschauId = n.id;
   frame.srcdoc = buildEmail(n, { vorschau: true }).replace("</head>", VORSCHAU_CSS + "</head>");
+  const handy = $("#rahmen").classList.contains("handy");
   frame.onload = () => {
     const doc = frame.contentDocument;
-    frame.style.height = Math.max(600, doc.documentElement.scrollHeight) + "px";
+    // Computer: Vorschau so hoch wie die Mail (Seite scrollt). Handy: festes Handy, Mail scrollt darin.
+    frame.style.height = handy ? "" : Math.max(600, doc.documentElement.scrollHeight) + "px";
     frame.contentWindow.scrollTo(0, y);
     doc.addEventListener("click", (ev) => {
       ev.preventDefault();
@@ -1079,8 +1407,14 @@ function renderEinstellungen() {
   const e = KI.einstellungen();
   $("#gem-key").value = e.schluessel || "";
   const liste = e.modelle || [];
-  $("#gem-modell").innerHTML = liste.length ? liste.map((m) => `<option value="${esc(m.id)}" ${m.id === e.modell ? "selected" : ""}>${esc(m.name)} (${esc(m.id)})</option>`).join("") : `<option value="">– erst Schlüssel prüfen –</option>`;
-  $("#gem-status").innerHTML = e.schluessel ? `<span class="ck ok">✓ KI-Hilfe ist eingerichtet</span>` : `<span class="ck warn">! Noch kein Schlüssel eingetragen</span>`;
+  const emp = KI.empfohlen(liste);
+  $("#gem-modell").innerHTML =
+    `<option value="auto" ${!e.wahl || e.wahl === "auto" ? "selected" : ""}>Automatisch (empfohlen${emp ? ": " + esc(emp.name) : ""})</option>` +
+    liste.map((m) => `<option value="${esc(m.id)}" ${m.id === e.wahl ? "selected" : ""}>${esc(m.name)}${/preview|exp/i.test(m.id) ? " – Vorschau, oft langsam" : ""}</option>`).join("");
+  $("#gem-status").innerHTML = e.schluessel
+    ? `<span class="ck ok">✓ KI-Hilfe ist eingerichtet – verwendet ${esc(KI.aktuellesModell(e))}</span>`
+    : `<span class="ck warn">! Noch kein Schlüssel eingetragen</span>`;
+  $("#ki-schritte").classList.toggle("erledigt", !!e.schluessel);
 }
 $("#gem-zeigen").onclick = () => {
   const i = $("#gem-key");
@@ -1094,15 +1428,31 @@ $("#gem-pruefen").onclick = async () => {
     const modelle = await KI.modelleLaden(schluessel);
     if (!modelle.length) throw new Error("Für diesen Schlüssel sind keine passenden Modelle freigeschaltet.");
     const alt = KI.einstellungen();
-    const modell = modelle.some((m) => m.id === alt.modell) ? alt.modell : modelle[0].id;
-    KI.speichereEinstellungen({ schluessel, modell, modelle });
+    const wahl = alt.wahl && modelle.some((m) => m.id === alt.wahl) ? alt.wahl : "auto";
+    KI.speichereEinstellungen({ schluessel, wahl, modelle });
     renderEinstellungen();
     toast("Schlüssel gespeichert – KI-Hilfe ist bereit");
   } catch (err) {
     $("#gem-status").innerHTML = `<span class="ck err">✕ ${esc(err.message)}</span>`;
   }
 };
-$("#gem-modell").onchange = (ev) => KI.speichereEinstellungen({ ...KI.einstellungen(), modell: ev.target.value });
+$("#gem-modell").onchange = (ev) => {
+  KI.speichereEinstellungen({ ...KI.einstellungen(), wahl: ev.target.value });
+  renderEinstellungen();
+  toast("Gespeichert");
+};
+$("#gem-test").onclick = async () => {
+  if (!kiNoetig()) return;
+  const t0 = Date.now();
+  $("#gem-status").innerHTML = laedt("Kurzer Test mit Gemini …");
+  try {
+    await KI.betreffVorschlaege({ titel: "Test", bausteine: [{ typ: "einleitung", ueberschrift: "Verpackungen für Ostern", text: "Test" }] });
+    $("#gem-status").innerHTML = `<span class="ck ok">✓ Gemini antwortet in ${((Date.now() - t0) / 1000).toFixed(1)} Sekunden</span>`;
+  } catch (err) {
+    $("#gem-status").innerHTML = `<span class="ck err">✕ ${esc(err.message)}</span>`;
+  }
+};
+$("#btn-intro").onclick = () => einfuehrung(true);
 $("#gem-loeschen").onclick = async () => {
   if (!(await frage("Gemini-Schlüssel von diesem Computer entfernen?", "Entfernen"))) return;
   KI.speichereEinstellungen({});
@@ -1190,7 +1540,7 @@ $("#btn-update").onclick = () => updatePruefen(true);
 
 // ============================================================ Tastenkürzel
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") return modalZu();
+  if (e.key === "Escape") return $("#modal").hidden ? kiZu() : modalZu();
   const mod = MAC ? e.metaKey : e.ctrlKey;
   if (!mod) return;
   const imFeld = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
@@ -1220,3 +1570,4 @@ function alles() {
 if (!inApp()) $("#bild-hinweis").hidden = false;
 alles();
 faelligHinweis();
+setTimeout(() => einfuehrung(false), 400);

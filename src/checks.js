@@ -26,7 +26,8 @@ export function alleTexte(nl) {
   const t = [nl.betreff, nl.preheader];
   for (const b of nl.bausteine || []) {
     if (b.aktiv === false) continue;
-    t.push(b.dachzeile, b.ueberschrift, b.text, b.hinweis, b.titel, b.dank, b.zwischentitel);
+    t.push(b.dachzeile, b.ueberschrift, b.text, b.hinweis, b.titel, b.dank, b.zwischentitel, b.name, b.linktext);
+    (b.punkte || []).forEach((x) => t.push(x));
     (b.zeilen || []).forEach((z) => t.push(z.datum, z.text));
   }
   return t.filter(Boolean).join("\n");
@@ -64,14 +65,14 @@ export function runChecks(nl) {
   let bilder = 0, ohneAlt = 0, httpFehler = 0;
   const links = [];
   for (const b of aktiv) {
-    const imgs = b.typ === "foto" ? [b] : b.typ === "fotos3" ? (b.items || []) : [];
+    const imgs = b.typ === "foto" || b.typ === "produkt" ? [b] : b.typ === "fotos3" ? (b.items || []) : [];
     for (const i of imgs) {
       if (!i.url) continue;
       bilder++;
       if (!(i.alt || i.titel)) ohneAlt++;
       if (!/^https:\/\//.test(i.url)) httpFehler++;
       if (/\.svg(\?|$)/i.test(i.url)) err("SVG-Bild gefunden. In Mails nur PNG oder JPG verwenden.");
-      if (i.link) links.push(i.link);
+      if (i.link && i !== b) links.push(i.link);
     }
     if (b.link) links.push(b.link);
   }
@@ -84,6 +85,11 @@ export function runChecks(nl) {
 
   const btn = aktiv.find((b) => b.typ === "button");
   if (btn && (!btn.text || !btn.link)) warn("Button braucht Text und Link, sonst wird er nicht angezeigt.");
+  const buttons = aktiv.filter((b) => b.typ === "button" && b.text && b.link).length;
+  if (buttons > 1) warn(`${buttons} rote Buttons. Besser nur einer, damit klar ist, wohin geklickt werden soll.`);
+  if (aktiv.some((b) => b.typ === "zitat" && b.text && !b.name)) warn("Kundenstimme ohne Namen – bitte Name oder Firma angeben.");
+  const offen = alleTexte(nl).match(/\[bitte ergänzen\]/gi);
+  if (offen) err(`Noch ${offen.length}× „[bitte ergänzen]“ im Text.`);
 
   return out;
 }
@@ -95,6 +101,7 @@ export async function pruefeBilder(nl) {
     if (b.aktiv === false) continue;
     if (b.typ === "foto" && b.url) urls.push({ url: b.url, soll: 552 });
     if (b.typ === "fotos3") (b.items || []).forEach((i) => i.url && urls.push({ url: i.url, soll: 176 }));
+    if (b.typ === "produkt" && b.url) urls.push({ url: b.url, soll: 180 });
   }
   const res = await Promise.all(
     urls.map(

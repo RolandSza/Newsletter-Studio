@@ -1,15 +1,23 @@
 // Startvorlagen und Standard-Bausteine
 
+// gruppe: in welcher Rubrik der Baustein in der Auswahl erscheint
+// symbol: kleines Zeichen in der Liste; was: Erklärung in einfacher Sprache
+export const GRUPPEN = ["Bilder", "Text", "Verkaufen", "Abschluss"];
 export const BAUSTEINE = {
-  fotos3: { name: "3 Produktfotos", hilfe: "Drei Fotos nebeneinander mit Beschriftung" },
-  foto: { name: "Großes Foto", hilfe: "Ein Bild über die ganze Breite (552 px)" },
-  einleitung: { name: "Überschrift + Brief", hilfe: "Dachzeile, Überschrift, Anrede und Text" },
-  text: { name: "Textabsatz", hilfe: "Weiterer Text, optional mit fettem Zwischentitel" },
-  termine: { name: "Termin-Tabelle", hilfe: "Datum links, Beschreibung rechts – erste Zeile rot" },
-  button: { name: "Roter Button", hilfe: "Optionaler Text darüber + Button mit Link" },
-  infobox: { name: "Infobox", hilfe: "Beiger Kasten mit Frage und Kontakt" },
-  gruss: { name: "Gruß", hilfe: "Optionaler Dankessatz + „Herzliche Grüße …“" },
-  ps: { name: "PS-Zeile", hilfe: "Mit Trennlinie, z. B. Verweis auf Kataloge" },
+  foto: { name: "Großes Foto", symbol: "▭", gruppe: "Bilder", hilfe: "Ein Bild über die ganze Breite", was: "Ein Stimmungs- oder Produktbild über die ganze Breite. Am besten ganz oben, als Blickfang." },
+  fotos3: { name: "3 Produktfotos", symbol: "▯▯▯", gruppe: "Bilder", hilfe: "Drei Fotos nebeneinander", was: "Drei Produkte nebeneinander, jedes mit Beschriftung und Link in den Shop. Shop-Link einfügen genügt." },
+  produkt: { name: "Produkt mit Text", symbol: "▣≡", gruppe: "Verkaufen", hilfe: "Foto links, Text und Link rechts", was: "Ein Produkt genauer vorstellen: Foto links, Name, kurzer Text und Link rechts. Am Handy untereinander." },
+  einleitung: { name: "Überschrift + Brief", symbol: "H", gruppe: "Text", hilfe: "Dachzeile, Überschrift, Anrede, Text", was: "Das Herzstück: kleine rote Dachzeile, große Überschrift, „Liebe Kundinnen und Kunden,“ und der Brieftext." },
+  text: { name: "Textabsatz", symbol: "≡", gruppe: "Text", hilfe: "Weiterer Text, optional mit Zwischentitel", was: "Weiterer Text, zum Beispiel für ein zweites Thema. Optional mit fettem Zwischentitel." },
+  vorteile: { name: "Vorteile-Liste", symbol: "✓", gruppe: "Verkaufen", hilfe: "2–4 Punkte mit rotem Häkchen", was: "Kurze Punkte mit rotem Häkchen, z. B. „Ab 50 Stück bedruckbar“. Gut lesbar beim Überfliegen." },
+  termine: { name: "Termin-Tabelle", symbol: "▤", gruppe: "Text", hilfe: "Datum links, Beschreibung rechts", was: "Termine oder Mengen übersichtlich: links fett das Datum, rechts die Beschreibung. Erste Zeile auf Wunsch rot." },
+  hinweis: { name: "Wichtiger Hinweis", symbol: "!", gruppe: "Verkaufen", hilfe: "Kasten mit rotem Rand – Frist, Aktion", was: "Ein Kasten mit rotem Rand für das Wichtigste: eine Frist, eine Aktion, ein Abverkauf." },
+  button: { name: "Roter Button", symbol: "▬", gruppe: "Verkaufen", hilfe: "Optionaler Text + Button mit Link", was: "Der Knopf, auf den Kunden klicken sollen. Pro Newsletter am besten nur einer." },
+  zitat: { name: "Kundenstimme", symbol: "❝", gruppe: "Text", hilfe: "Echte Bewertung mit Name", was: "Eine echte Kundenbewertung (z. B. von der Bewertungsseite im Shop). Nur echte Stimmen verwenden." },
+  trenner: { name: "Trennlinie", symbol: "—", gruppe: "Text", hilfe: "Feine Linie zwischen zwei Themen", was: "Eine feine Linie, um zwei Themen voneinander zu trennen." },
+  infobox: { name: "Infobox Kontakt", symbol: "☎", gruppe: "Abschluss", hilfe: "Beiger Kasten mit Telefon und E-Mail", was: "Beiger Kasten mit einer Frage und Telefon und E-Mail von Europack." },
+  gruss: { name: "Gruß", symbol: "✎", gruppe: "Abschluss", hilfe: "„Herzliche Grüße aus Edt …“", was: "„Herzliche Grüße aus Edt bei Lambach – Ihr Europack-Team“. Optional mit Dankessatz davor." },
+  ps: { name: "PS-Zeile", symbol: "PS", gruppe: "Abschluss", hilfe: "Kleiner Nachsatz mit Link", was: "Kleiner Nachsatz ganz unten, z. B. ein Hinweis auf die Kataloge oder Muster." },
 };
 
 export function neuerBaustein(typ) {
@@ -32,6 +40,16 @@ export function neuerBaustein(typ) {
       return { ...base, titel: "Fragen?", text: "Wir beraten Sie gerne persönlich:", kontakt: true };
     case "gruss":
       return { ...base, dank: "" };
+    case "produkt":
+      return { ...base, url: "", alt: "", titel: "", text: "", link: "", linktext: "Zum Produkt", rahmen: true };
+    case "vorteile":
+      return { ...base, titel: "", punkte: ["Ab 50 Stück mit Ihrem Logo bedruckbar", "Neutrale Ware ab Lager in 1–3 Werktagen", "Persönliche Beratung aus Oberösterreich"] };
+    case "hinweis":
+      return { ...base, titel: "", text: "" };
+    case "zitat":
+      return { ...base, text: "", name: "" };
+    case "trenner":
+      return { ...base };
     case "ps":
       return {
         ...base,

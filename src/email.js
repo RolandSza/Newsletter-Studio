@@ -225,6 +225,94 @@ function bPs(b) {
   );
 }
 
+function bProdukt(b) {
+  if (!b.titel && !b.url) return "";
+  const rahmen = b.rahmen ? "BORDER: #e8e2d9 1px solid; " : "";
+  const img = b.url ? `<img style="MAX-WIDTH: 180px; HEIGHT: auto; WIDTH: 100%; DISPLAY: block; ${rahmen}border-radius: 6px 0 8px 0" alt="${esc(b.alt || b.titel)}" src="${esc(b.url)}" width="180">` : "";
+  const bild = img ? (b.link ? `<a href="${esc(b.link)}" target="_blank">${img}</a>` : img) : "";
+  const link = b.link && b.linktext ? `\n                        <p style="FONT-SIZE: 15px; ${F}; MARGIN: 0px; LINE-HEIGHT: 22px"><a style="COLOR: #cf0a2c; FONT-WEIGHT: bold; TEXT-DECORATION: underline" href="${esc(b.link)}" target="_blank">${esc(b.linktext)}</a></p>` : "";
+  const text = absaetze(b.text).map((t) => `\n                        <p style="FONT-SIZE: 15px; ${F}; COLOR: #3d3d3d; MARGIN: 0px 0px 12px; LINE-HEIGHT: 24px">${inline(t).replace(/\n/g, "<br>")}</p>`).join("");
+  const rechts = `${b.titel ? `\n                        <p style="FONT-SIZE: 18px; ${SERIF}; COLOR: #2b2b2b; MARGIN: 0px 0px 8px; LINE-HEIGHT: 24px" class="serif">${inline(b.titel)}</p>` : ""}${text}${link}`;
+  return (
+    `              <!-- Produkt -->\n` +
+    row(
+      `                  <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+                    <tr>
+                      ${bild ? `<td class="stack pimg" style="WIDTH: 180px; PADDING-RIGHT: 22px" valign="top" width="180">${bild}</td>
+                      ` : ""}<td class="stack" valign="top">${rechts}
+                      </td>
+                    </tr>
+                  </table>`,
+      "PADDING-BOTTOM: 6px; PADDING-TOP: 24px"
+    )
+  );
+}
+
+function bVorteile(b) {
+  const punkte = (b.punkte || []).map((t) => String(t || "").trim()).filter(Boolean);
+  if (!punkte.length) return "";
+  const titel = b.titel ? `                  <p style="FONT-SIZE: 16px; ${F}; FONT-WEIGHT: bold; COLOR: #2b2b2b; MARGIN: 0px 0px 8px; LINE-HEIGHT: 27px">${esc(b.titel)}</p>\n` : "";
+  const zeilen = punkte
+    .map(
+      (t) => `                    <tr>
+                      <td style="FONT-SIZE: 16px; ${F}; FONT-WEIGHT: bold; COLOR: #cf0a2c; WIDTH: 26px; PADDING-BOTTOM: 8px; LINE-HEIGHT: 24px" valign="top" width="26">&#10003;</td>
+                      <td style="FONT-SIZE: 16px; ${F}; COLOR: #3d3d3d; PADDING-BOTTOM: 8px; LINE-HEIGHT: 24px" valign="top">${inline(t)}</td>
+                    </tr>`
+    )
+    .join("\n");
+  return (
+    `              <!-- Vorteile -->\n` +
+    row(
+      `${titel}                  <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+${zeilen}
+                  </table>`,
+      "PADDING-BOTTOM: 6px; PADDING-TOP: 14px"
+    )
+  );
+}
+
+function bHinweis(b) {
+  if (!b.titel && !b.text) return "";
+  return (
+    `              <!-- Hinweis -->\n` +
+    row(
+      `                  <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+                    <tr>
+                      <td style="${F}; BORDER-LEFT: #cf0a2c 4px solid; BACKGROUND: #f8f5f0; PADDING-BOTTOM: 18px; PADDING-TOP: 18px; PADDING-LEFT: 20px; PADDING-RIGHT: 22px; border-radius: 0 0 10px 0">
+                        ${b.titel ? `<p style="FONT-SIZE: 16px; FONT-WEIGHT: bold; COLOR: #cf0a2c; MARGIN: 0px 0px 6px; LINE-HEIGHT: 23px">${inline(b.titel)}</p>\n                        ` : ""}${absaetze(b.text).map((t) => `<p style="FONT-SIZE: 15px; COLOR: #3d3d3d; MARGIN: 0px; LINE-HEIGHT: 24px">${inline(t).replace(/\n/g, "<br>")}</p>`).join('\n                        ')}
+                      </td>
+                    </tr>
+                  </table>`,
+      "PADDING-BOTTOM: 6px; PADDING-TOP: 24px"
+    )
+  );
+}
+
+function bZitat(b) {
+  if (!b.text) return "";
+  return (
+    `              <!-- Kundenstimme -->\n` +
+    row(
+      `                  <table role="presentation" cellspacing="0" cellpadding="0" width="100%" border="0">
+                    <tr>
+                      <td style="BORDER-LEFT: #e8e2d9 3px solid; PADDING-LEFT: 20px; PADDING-TOP: 2px; PADDING-BOTTOM: 2px">
+                        <p class="serif" style="FONT-SIZE: 19px; ${SERIF}; FONT-STYLE: italic; COLOR: #2b2b2b; MARGIN: 0px 0px 8px; LINE-HEIGHT: 28px">&#8222;${inline(b.text)}&#8220;</p>
+                        ${b.name ? `<p style="FONT-SIZE: 13px; ${F}; COLOR: #8a7c6b; MARGIN: 0px; LINE-HEIGHT: 18px">${esc(b.name)}</p>` : ""}
+                      </td>
+                    </tr>
+                  </table>`,
+      "PADDING-BOTTOM: 6px; PADDING-TOP: 24px"
+    )
+  );
+}
+
+function bTrenner() {
+  return (
+    `              <!-- Trennlinie -->\n` +
+    row(`                  <div style="BORDER-TOP: #e8e2d9 1px solid; FONT-SIZE: 1px; LINE-HEIGHT: 1px; HEIGHT: 1px">&nbsp;</div>`, "PADDING-BOTTOM: 6px; PADDING-TOP: 24px")
+  );
+}
+
 const RENDER = {
   foto: bFoto,
   fotos3: bFotos3,
@@ -235,6 +323,11 @@ const RENDER = {
   infobox: bInfobox,
   gruss: bGruss,
   ps: bPs,
+  produkt: bProdukt,
+  vorteile: bVorteile,
+  hinweis: bHinweis,
+  zitat: bZitat,
+  trenner: bTrenner,
 };
 
 export function buildEmail(nl, opt = {}) {
@@ -257,6 +350,7 @@ export function buildEmail(nl, opt = {}) {
   const titel = `${nl.titel || nl.betreff || "Newsletter"} – Europack`;
   const pre = esc(nl.preheader || "").replace(/–/g, "&#8211;");
   const braucht3 = bl.some((b) => b.typ === "fotos3");
+  const brauchtProdukt = bl.some((b) => b.typ === "produkt" && b.url);
 
   return `<html lang="de" xmlns:v="urn:schemas-microsoft-com:vml">
 <head>
@@ -276,7 +370,7 @@ export function buildEmail(nl, opt = {}) {
     .h1{font-size:29px !important;line-height:35px !important;}
     .stack{display:block !important;width:100% !important;}
     .day{padding-bottom:0 !important;border-bottom:0 !important;}
-    .desc{border-top:0 !important;padding-top:4px !important;}${braucht3 ? "\n    .c3{width:31% !important;}" : ""}
+    .desc{border-top:0 !important;padding-top:4px !important;}${braucht3 ? "\n    .c3{width:31% !important;}" : ""}${brauchtProdukt ? "\n    .pimg{padding-right:0 !important;padding-bottom:14px !important;}" : ""}
   }
 </style>
 <title>${esc(titel)}</title>
@@ -358,6 +452,23 @@ export function buildText(nl) {
       L.push("Herzliche Grüße aus Edt bei Lambach", "Ihr Europack-Team", "");
     } else if (b.typ === "ps" && b.text) {
       L.push(`PS: ${plain(b.text)}${b.link ? ": " + b.link : ""}`, "");
+    } else if (b.typ === "produkt") {
+      if (b.titel) L.push(plain(b.titel));
+      absaetze(b.text).forEach((t) => L.push(plain(t)));
+      if (b.link) L.push(`${b.linktext || "Zum Produkt"}: ${b.link}`);
+      L.push("");
+    } else if (b.typ === "vorteile") {
+      if (b.titel) L.push(b.titel);
+      (b.punkte || []).filter(Boolean).forEach((t) => L.push(`✓ ${plain(t)}`));
+      L.push("");
+    } else if (b.typ === "hinweis") {
+      if (b.titel) L.push(plain(b.titel).toUpperCase());
+      absaetze(b.text).forEach((t) => L.push(plain(t)));
+      L.push("");
+    } else if (b.typ === "zitat" && b.text) {
+      L.push(`„${plain(b.text)}“${b.name ? " – " + b.name : ""}`, "");
+    } else if (b.typ === "trenner") {
+      L.push("---", "");
     } else if (b.typ === "fotos3") {
       // Bilder erscheinen in der Textversion nicht
     }

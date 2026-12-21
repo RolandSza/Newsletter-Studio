@@ -44,8 +44,8 @@
         <button class="seg-btn" data-mode="handy">Handy</button>
       </div>
       <div class="row-btns">
-        <button id="btn-pruefen" class="btn">Prüfen</button>
-        <button id="btn-ki-pruefen" class="btn btn-ki">✦ KI-Korrektur</button>
+        <button id="btn-pruefen" class="btn" title="Prüft Wochentage, Längen, Bilder und Links">Prüfen</button>
+        <button id="btn-ki-pruefen" class="btn btn-ki" title="Gemini liest Korrektur: Tippfehler, Grammatik, Ton">✦ KI-Korrektur</button>
       </div>
     </div>
     <div class="postfach">
@@ -58,6 +58,10 @@
     </div>
     <div class="buehne"><div class="rahmen" id="rahmen"><iframe id="frame" title="Vorschau"></iframe></div></div>
     <div class="checks" id="checks"></div>
+    <aside class="ki-panel" id="ki-panel" hidden>
+      <div class="ki-kopf"><span class="ki-stern">✦</span><strong id="ki-titel">KI-Hilfe</strong><button class="x" id="ki-x" title="Schließen (Esc)">✕</button></div>
+      <div class="ki-body" id="ki-body"></div>
+    </aside>
     <div class="export">
       <button class="btn btn-primary" data-copy="paket" title="Alle Dateien in einen Ordner speichern">Export-Paket</button>
       <button class="btn" data-copy="html">HTML kopieren</button>
@@ -114,25 +118,30 @@
   <div class="seite schmal">
     <h2>Einstellungen</h2>
     <div class="card">
-      <h3>KI-Hilfe (Google Gemini)</h3>
-      <p class="muted">Der Schlüssel wird nur auf diesem Computer gespeichert – nicht im Newsletter, nicht bei Europack, nicht auf GitHub. Kundendaten nie in die KI eingeben.</p>
-      <div class="feld">
-        <label>Gemini-API-Schlüssel</label>
-        <div class="shoplink"><input id="gem-key" type="password" placeholder="AIza…" autocomplete="off"><button class="btn btn-klein" id="gem-zeigen">Anzeigen</button></div>
-        <span class="hilfe">Den Schlüssel gibt es kostenlos in Google AI Studio (aistudio.google.com → „Get API key“).</span>
-      </div>
-      <div class="row-btns"><button class="btn btn-primary" id="gem-pruefen">Prüfen &amp; speichern</button><button class="btn-text gefahr" id="gem-loeschen">Schlüssel entfernen</button></div>
-      <div id="gem-status" style="margin-top:10px"></div>
-      <div class="feld" style="margin-top:12px">
-        <label>KI-Modell</label>
-        <select id="gem-modell"></select>
-        <span class="hilfe">Voreingestellt ist das neueste schnelle Modell. Nur ändern, wenn Gemini Fehler meldet.</span>
-      </div>
+      <h3>✦ KI-Hilfe einrichten</h3>
+      <p class="muted">Einmalig nötig. Der Schlüssel bleibt nur auf diesem Computer – nicht im Newsletter, nicht auf GitHub. Kundendaten nie in die KI eingeben.</p>
+      <ol class="schritte" id="ki-schritte">
+        <li><strong>Schlüssel holen:</strong> auf <code>aistudio.google.com</code> mit dem Google-Konto anmelden → „Get API key“ → „Create API key“ → kopieren.</li>
+        <li>
+          <strong>Hier einfügen:</strong>
+          <div class="shoplink" style="margin-top:6px"><input id="gem-key" type="password" placeholder="AIza…" autocomplete="off"><button class="btn btn-klein" id="gem-zeigen">Anzeigen</button></div>
+        </li>
+        <li><strong>Prüfen:</strong> <button class="btn btn-primary btn-klein" id="gem-pruefen">Prüfen &amp; speichern</button></li>
+      </ol>
+      <div id="gem-status" style="margin:10px 0"></div>
+      <div class="row-btns"><button class="btn" id="gem-test">Geschwindigkeit testen</button><button class="btn-text gefahr" id="gem-loeschen">Schlüssel entfernen</button></div>
+      <details class="mehr" style="margin-top:12px">
+        <summary>Erweitert: KI-Modell</summary>
+        <div class="feld" style="margin-top:8px">
+          <select id="gem-modell"></select>
+          <span class="hilfe">„Automatisch“ nimmt das stabile, schnelle Modell. Vorschau-Modelle sind oft überlastet und langsam – nur wählen, wenn Gemini Fehler meldet.</span>
+        </div>
+      </details>
     </div>
     <div class="card">
       <h3>Programm</h3>
       <p>Version <strong id="app-version">–</strong></p>
-      <button id="btn-update" class="btn">Nach Updates suchen</button>
+      <div class="row-btns"><button id="btn-update" class="btn">Nach Updates suchen</button><button id="btn-intro" class="btn">Kurzanleitung anzeigen</button></div>
       <p class="muted" id="update-info"></p>
     </div>
     <div class="card">

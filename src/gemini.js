@@ -1,10 +1,12 @@
 // KI-Hilfe mit Google Gemini
 // Der Schlüssel wird nur auf diesem Computer gespeichert (nie im Code, nie im Newsletter).
+// Schnell: stabiles Flash-Modell, kaum „Nachdenken“, nur die nötigen Texte, Zeitlimit.
 
 import { absaetze } from "./email.js";
 
 const KEY = "ep_gemini_v1";
 const BASE = "https://generativelanguage.googleapis.com/v1beta";
+const ZEITLIMIT = 45000;
 
 export function einstellungen() {
   try {
@@ -21,58 +23,136 @@ export const istBereit = () => !!einstellungen().schluessel;
 // In der App über das HTTP-Plugin, im Browser normal
 const holen = (url, opt) => (window.__TAURI__?.http?.fetch ? window.__TAURI__.http.fetch(url, opt) : fetch(url, opt));
 
+// ---------- Modelle ----------
+const istVorschau = (id) => /preview|exp|latest/i.test(id);
+function versionsNr(id) {
+  const m = id.match(/gemini-(\d+(?:\.\d+)?)/i);
+  return m ? parseFloat(m[1]) : 0;
+}
+// Empfohlen: stabil (keine Vorschau), Flash (nicht Lite), neueste Version
+function rang(m) {
+  const id = m.id;
+  let r = 0;
+  if (istVorschau(id)) r += 100;
+  if (!/flash/i.test(id)) r += 30;
+  if (/lite/i.test(id)) r += 10;
+  if (/pro/i.test(id)) r += 20;
+  return r * 100 - versionsNr(id) * 10;
+}
 export async function modelleLaden(schluessel) {
-  const r = await holen(`${BASE}/models?pageSize=200`, { headers: { "x-goog-api-key": schluessel } });
+  const r = await mitZeitlimit((signal) => holen(`${BASE}/models?pageSize=200`, { headers: { "x-goog-api-key": schluessel }, signal }), 20000);
   if (r.status === 400 || r.status === 403) throw new Error("Der Schlüssel wird von Google nicht akzeptiert.");
   if (!r.ok) throw new Error(`Google antwortet mit Fehler ${r.status}.`);
   const d = await r.json();
-  const liste = (d.models || [])
+  return (d.models || [])
     .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
     .map((m) => ({ id: m.name.replace(/^models\//, ""), name: m.displayName || m.name }))
-    .filter((m) => /gemini/i.test(m.id) && !/embedding|image|tts|audio|live|vision|thinking-exp/i.test(m.id));
-  // Bevorzugt: neuestes „Flash“ (schnell und günstig), dann Pro
-  const rang = (m) => (/flash/i.test(m.id) && !/lite/i.test(m.id) ? 0 : /pro/i.test(m.id) ? 1 : 2) * 1000 - versionsNr(m.id);
-  return liste.sort((a, b) => rang(a) - rang(b));
+    .filter((m) => /^gemini/i.test(m.id) && !/embedding|image|tts|audio|live|vision|thinking|computer|robotics|nano|banana|learnlm|gemma/i.test(m.id))
+    .sort((a, b) => rang(a) - rang(b));
 }
-function versionsNr(id) {
-  const m = id.match(/(\d+(?:\.\d+)?)/);
-  return m ? Math.round(parseFloat(m[1]) * 10) : 0;
+export const empfohlen = (liste) => (liste || []).slice().sort((a, b) => rang(a) - rang(b))[0];
+export function aktuellesModell(e = einstellungen()) {
+  if (e.wahl && e.wahl !== "auto") return e.wahl;
+  return empfohlen(e.modelle)?.id || "gemini-2.5-flash";
 }
 
-const STIL = `Du schreibst E-Mail-Newsletter für Europack (EP Verpackungs GmbH) aus Edt bei Lambach, Oberösterreich.
-Europack verkauft Verpackungen (Tragetaschen, Geschenkverpackungen, Flaschenverpackungen, Lebensmittel- und Bäckereiverpackungen, Versandverpackungen), viele davon bedruckbar, an Firmen und Händler in Österreich und Deutschland.
-Regeln:
-- Sie-Form, freundlich, persönlich, wie ein echter Firmenbrief. Nicht werblich-schreiend, keine Superlative, keine Ausrufezeichen-Ketten.
-- Österreichisches Deutsch ist erwünscht (heuer, Jänner), Datumsangaben aber in Ziffern (z. B. 01.02.2027).
-- Kurze Absätze. Höchstens ein Emoji, und nur wenn ausdrücklich verlangt.
-- Erfinde keine Fakten: keine Preise, Rabatte, Fristen, Lieferzeiten, Mengen oder Produktnamen, die nicht im Auftrag stehen. Wenn etwas fehlt, schreibe [bitte ergänzen].
-- Die Anrede „Liebe Kundinnen und Kunden,“ und der Gruß werden automatisch ergänzt – schreibe sie nicht selbst.`;
+// ---------- „Nachdenken“ je nach Modell ----------
+function denkConfig(modell, stufe) {
+  const v = versionsNr(modell);
+  const pro = /pro/i.test(modell);
+  if (v >= 3) return { thinkingLevel: stufe === "minimal" && !pro ? "minimal" : "low" };
+  if (v >= 2.5) return { thinkingBudget: pro ? (stufe === "minimal" ? 128 : 512) : stufe === "minimal" ? 0 : 512 };
+  return null;
+}
 
-async function frage(prompt, { json = false, temperatur = 0.7 } = {}) {
+// ---------- Anfrage ----------
+class Abbruch extends Error {}
+export const istAbbruch = (e) => e instanceof Abbruch;
+
+function mitZeitlimit(start, ms, aussen) {
+  return new Promise((ok, nein) => {
+    const ctl = new AbortController();
+    let fertig = false;
+    const ende = (f, w) => {
+      if (fertig) return;
+      fertig = true;
+      clearTimeout(t);
+      aussen?.removeEventListener("abort", ab);
+      f(w);
+    };
+    const t = setTimeout(() => {
+      ctl.abort();
+      ende(nein, Object.assign(new Error("zeit"), { zeit: true }));
+    }, ms);
+    const ab = () => {
+      ctl.abort();
+      ende(nein, new Abbruch("Abgebrochen"));
+    };
+    if (aussen?.aborted) return ab();
+    aussen?.addEventListener("abort", ab);
+    Promise.resolve()
+      .then(() => start(ctl.signal))
+      .then((r) => ende(ok, r), (e) => ende(nein, e));
+  });
+}
+
+async function frage(prompt, { json = false, temperatur = 0.7, denken = "minimal", maxTokens = 2048, signal } = {}) {
   const e = einstellungen();
   if (!e.schluessel) throw new Error("Bitte zuerst unter Einstellungen den Gemini-Schlüssel eintragen.");
-  const modell = e.modell || "gemini-flash-latest";
-  const body = {
+  const modell = aktuellesModell(e);
+  const v3 = versionsNr(modell) >= 3;
+  let denk = denkConfig(modell, denken);
+  const body = () => ({
     systemInstruction: { parts: [{ text: STIL }] },
     contents: [{ role: "user", parts: [{ text: prompt }] }],
-    generationConfig: { temperature: temperatur, ...(json ? { responseMimeType: "application/json" } : {}) },
-  };
-  for (let versuch = 0; versuch < 2; versuch++) {
-    const r = await holen(`${BASE}/models/${encodeURIComponent(modell)}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": e.schluessel },
-      body: JSON.stringify(body),
-    });
-    if ((r.status === 429 || r.status >= 500) && versuch === 0) {
-      await new Promise((ok) => setTimeout(ok, 2000));
+    generationConfig: {
+      ...(v3 ? {} : { temperature: temperatur }),
+      maxOutputTokens: maxTokens + (denken === "low" ? 1024 : 0),
+      ...(json ? { responseMimeType: "application/json" } : {}),
+      ...(denk ? { thinkingConfig: denk } : {}),
+    },
+  });
+  let letzterFehler;
+  for (let versuch = 0; versuch < 3; versuch++) {
+    let r;
+    try {
+      r = await mitZeitlimit(
+        (sig) =>
+          holen(`${BASE}/models/${encodeURIComponent(modell)}:generateContent`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": e.schluessel },
+            body: JSON.stringify(body()),
+            signal: sig,
+          }),
+        ZEITLIMIT,
+        signal
+      );
+    } catch (err) {
+      if (err instanceof Abbruch) throw err;
+      letzterFehler = err.zeit ? new Error("Gemini hat zu lange gebraucht. Bitte nochmal versuchen – oder unter Einstellungen ein anderes Modell wählen.") : new Error("Keine Verbindung zu Gemini. Ist das Internet da?");
+      if (versuch === 0) continue;
+      throw letzterFehler;
+    }
+    if (r.status === 400 && denk) {
+      // Ältere/andere Modelle kennen die Denk-Einstellung nicht → ohne nochmal
+      const t = await r.text().catch(() => "");
+      if (/thinking/i.test(t)) {
+        denk = null;
+        continue;
+      }
+      throw new Error("Gemini lehnt die Anfrage ab. Ist der Schlüssel noch gültig?");
+    }
+    if ((r.status === 429 || r.status >= 500) && versuch < 2) {
+      await new Promise((ok) => setTimeout(ok, 1500 * (versuch + 1)));
       continue;
     }
-    if (r.status === 429) throw new Error("Gemini-Kontingent erreicht. Bitte in ein paar Minuten nochmal versuchen.");
+    if (r.status === 429) throw new Error("Gemini-Kontingent für den Moment erreicht. Bitte in einer Minute nochmal versuchen.");
     if (r.status === 400 || r.status === 403) throw new Error("Gemini lehnt die Anfrage ab. Ist der Schlüssel noch gültig?");
-    if (r.status === 404) throw new Error("Das gewählte KI-Modell gibt es nicht mehr. Bitte unter Einstellungen neu wählen.");
+    if (r.status === 404) throw new Error("Das gewählte KI-Modell gibt es nicht mehr. Bitte unter Einstellungen „Automatisch“ wählen.");
+    if (r.status >= 500) throw new Error("Gemini ist gerade überlastet. Bitte gleich nochmal versuchen.");
     if (!r.ok) throw new Error(`Gemini antwortet mit Fehler ${r.status}.`);
     const d = await r.json();
-    const text = (d.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+    const text = (d.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("").trim();
     if (!text) throw new Error("Gemini hat keine Antwort geliefert. Bitte nochmal versuchen.");
     if (!json) return text;
     try {
@@ -81,7 +161,17 @@ async function frage(prompt, { json = false, temperatur = 0.7 } = {}) {
       throw new Error("Die Antwort von Gemini war unvollständig. Bitte nochmal versuchen.");
     }
   }
+  throw letzterFehler || new Error("Gemini antwortet gerade nicht. Bitte nochmal versuchen.");
 }
+
+const STIL = `Du schreibst E-Mail-Newsletter für Europack (EP Verpackungs GmbH) aus Edt bei Lambach, Oberösterreich.
+Europack verkauft Verpackungen (Tragetaschen, Geschenkverpackungen, Flaschenverpackungen, Lebensmittel- und Bäckereiverpackungen, Versandverpackungen), viele davon ab 50 Stück bedruckbar, an Firmen und Händler in Österreich und Deutschland.
+Regeln:
+- Sie-Form, freundlich, persönlich, wie ein echter Firmenbrief. Nicht werblich-schreiend, keine Superlative, keine Ausrufezeichen-Ketten.
+- Österreichisches Deutsch ist erwünscht (heuer, Jänner), Datumsangaben in Ziffern (z. B. 01.02.2027).
+- Kurze Absätze. Höchstens ein Emoji, und nur wenn ausdrücklich verlangt.
+- Erfinde keine Fakten: keine Preise, Rabatte, Fristen, Lieferzeiten, Mengen oder Produktnamen, die nicht im Auftrag stehen. Wenn etwas fehlt, schreibe [bitte ergänzen].
+- Die Anrede „Liebe Kundinnen und Kunden,“ und der Gruß werden automatisch ergänzt – schreibe sie nicht selbst.`;
 
 // Kurzfassung des Newsletters als Kontext für die KI
 export function zusammenfassung(nl) {
@@ -95,35 +185,38 @@ export function zusammenfassung(nl) {
     if (b.typ === "termine") z.push("Termine: " + (b.zeilen || []).map((r) => `${r.datum} – ${r.text}`).join("; "));
     if (b.typ === "button") z.push(`Button: ${b.text} (${b.link})`, b.hinweis ? `Text über Button: ${b.hinweis}` : "");
     if (b.typ === "fotos3") z.push("Produkte: " + (b.items || []).map((i) => i.titel).filter(Boolean).join(", "));
+    if (b.typ === "produkt") z.push(`Produkt: ${b.titel} – ${b.text}`);
+    if (b.typ === "vorteile") z.push("Vorteile: " + (b.punkte || []).filter(Boolean).join("; "));
+    if (b.typ === "hinweis") z.push(`Hinweis: ${b.titel} ${b.text}`);
     if (b.typ === "infobox") z.push(`Infobox: ${b.titel} ${b.text}`);
     if (b.typ === "ps") z.push(`PS: ${b.text}`);
   }
   return z.filter(Boolean).join("\n");
 }
 
-export async function betreffVorschlaege(nl) {
+export async function betreffVorschlaege(nl, signal) {
   const d = await frage(
     `Schlage 5 Betreffzeilen für diesen Newsletter vor. Jede höchstens 45 Zeichen, damit sie am Handy ganz sichtbar ist. Verschiedene Ansätze (Nutzen, Frage, Termin). Ohne Emoji.
 Antworte als JSON: {"vorschlaege": ["…", "…"]}
 
 ${zusammenfassung(nl)}`,
-    { json: true, temperatur: 0.9 }
+    { json: true, temperatur: 0.9, maxTokens: 800, signal }
   );
   return (d.vorschlaege || []).map(String).filter(Boolean);
 }
 
-export async function vorschautextVorschlaege(nl) {
+export async function vorschautextVorschlaege(nl, signal) {
   const d = await frage(
-    `Schlage 3 Vorschautexte (Preheader) vor. Jeder 80 bis 110 Zeichen, ergänzt den Betreff „${nl.betreff || ""}“ und wiederholt ihn nicht.
+    `Schlage 3 Vorschautexte (Preheader) vor. Jeder 80 bis 110 Zeichen, ergänzt den Betreff „${nl.betreff || ""}“ und wiederholt ihn nicht. Passend zum Inhalt unten.
 Antworte als JSON: {"vorschlaege": ["…", "…", "…"]}
 
 ${zusammenfassung(nl)}`,
-    { json: true, temperatur: 0.8 }
+    { json: true, temperatur: 0.8, maxTokens: 800, signal }
   );
   return (d.vorschlaege || []).map(String).filter(Boolean);
 }
 
-export async function textAusStichpunkten(nl, stichpunkte, laenge = "mittel") {
+export async function textAusStichpunkten(nl, stichpunkte, laenge = "mittel", signal) {
   const L = { kurz: "2 kurze Absätze", mittel: "2 bis 3 Absätze", lang: "3 bis 4 Absätze" }[laenge] || "2 bis 3 Absätze";
   const d = await frage(
     `Schreibe für den Newsletter unten Dachzeile, Überschrift und Brieftext aus diesen Stichpunkten:
@@ -135,7 +228,7 @@ Antworte als JSON: {"dachzeile": "…", "ueberschrift": "…", "text": "…"}
 
 Bisheriger Stand:
 ${zusammenfassung(nl)}`,
-    { json: true }
+    { json: true, denken: "low", maxTokens: 1200, signal }
   );
   return { dachzeile: d.dachzeile || "", ueberschrift: d.ueberschrift || "", text: d.text || "" };
 }
@@ -148,39 +241,84 @@ const ARTEN = {
 };
 export const UMFORMULIEREN = { kuerzer: "Kürzer", freundlicher: "Freundlicher", sachlicher: "Sachlicher", korrigieren: "Nur korrigieren" };
 
-export async function umformulieren(text, art) {
+export async function umformulieren(text, art, signal) {
   const t = await frage(
     `${ARTEN[art] || ARTEN.korrigieren}
 Behalte Absätze (Leerzeilen), **fett** markierte Stellen und alle Daten, Zahlen und Fristen exakt bei. Gib nur den neuen Text zurück, ohne Erklärung.
 
 Text:
 ${text}`,
-    { temperatur: art === "korrigieren" ? 0.1 : 0.6 }
+    { temperatur: art === "korrigieren" ? 0.1 : 0.6, maxTokens: 1500, signal }
   );
   return t.replace(/^["„]|["“]$/g, "").trim();
 }
 
-export async function pruefen(nl) {
-  const d = await frage(
-    `Prüfe diesen Newsletter wie ein strenger Korrektor: Rechtschreibung, Grammatik, Zeichensetzung, unklare oder doppelte Formulierungen, Widersprüche (z. B. Daten), zu werblicher Ton, fehlende Angaben.
-Prüfe auch Betreff („${nl.betreff || ""}“) und Vorschautext („${nl.preheader || ""}“).
-Antworte als JSON: {"funde": [{"stelle": "kurzes Zitat", "problem": "was ist falsch", "vorschlag": "korrigierte Fassung"}], "gesamt": "ein Satz Gesamteindruck"}
-Wenn alles passt, gib eine leere Liste zurück.
-
-${zusammenfassung(nl)}`,
-    { json: true, temperatur: 0.2 }
-  );
-  return { funde: Array.isArray(d.funde) ? d.funde : [], gesamt: d.gesamt || "" };
+// ---------- KI-Korrektur ----------
+// Schickt nur die Texte (mit Kennung) und bekommt nur die Fehler zurück.
+export function texteFuerKorrektur(nl) {
+  const f = [];
+  const add = (pfad, name, wert) => wert && String(wert).trim() && f.push({ id: "f" + (f.length + 1), pfad, name, wert: String(wert) });
+  add("betreff", "Betreff", nl.betreff);
+  add("preheader", "Vorschautext", nl.preheader);
+  (nl.bausteine || []).forEach((b, i) => {
+    if (b.aktiv === false) return;
+    const P = `b.${i}.`;
+    if (b.typ === "einleitung") {
+      add(P + "dachzeile", "Dachzeile", b.dachzeile);
+      add(P + "ueberschrift", "Überschrift", b.ueberschrift);
+      add(P + "text", "Brieftext", b.text);
+    }
+    if (b.typ === "text") {
+      add(P + "zwischentitel", "Zwischentitel", b.zwischentitel);
+      add(P + "text", "Textabsatz", b.text);
+    }
+    if (b.typ === "termine") (b.zeilen || []).forEach((z, k) => (add(`${P}zeilen.${k}.datum`, "Termin (Datum)", z.datum), add(`${P}zeilen.${k}.text`, "Termin (Text)", z.text)));
+    if (b.typ === "button") (add(P + "hinweis", "Text über dem Button", b.hinweis), add(P + "text", "Button-Text", b.text));
+    if (b.typ === "fotos3") (b.items || []).forEach((it, k) => add(`${P}items.${k}.titel`, "Foto-Beschriftung", it.titel));
+    if (b.typ === "produkt") (add(P + "titel", "Produktname", b.titel), add(P + "text", "Produkttext", b.text), add(P + "linktext", "Produkt-Link-Text", b.linktext));
+    if (b.typ === "vorteile") (add(P + "titel", "Vorteile-Titel", b.titel), (b.punkte || []).forEach((t, k) => add(`${P}punkte.${k}`, "Vorteil", t)));
+    if (b.typ === "hinweis") (add(P + "titel", "Hinweis-Titel", b.titel), add(P + "text", "Hinweis-Text", b.text));
+    if (b.typ === "zitat") (add(P + "text", "Kundenstimme", b.text), add(P + "name", "Name zur Kundenstimme", b.name));
+    if (b.typ === "infobox") (add(P + "titel", "Infobox-Titel", b.titel), add(P + "text", "Infobox-Text", b.text));
+    if (b.typ === "gruss") add(P + "dank", "Dankessatz", b.dank);
+    if (b.typ === "ps") add(P + "text", "PS", b.text);
+  });
+  return f;
 }
 
-export async function blogBeitrag(nl) {
+export async function pruefen(nl, signal) {
+  const felder = texteFuerKorrektur(nl);
+  if (!felder.length) return { funde: [], gesamt: "Es gibt noch keinen Text zum Prüfen." };
+  const eingabe = felder.map((f) => `[${f.id}] ${f.name}: ${f.wert}`).join("\n");
+  const d = await frage(
+    `Prüfe diese Newsletter-Texte wie ein genauer Korrektor: Rechtschreibung, Grammatik, Zeichensetzung, Groß-/Kleinschreibung, unvollständige Wörter, zu werblicher oder unpassender Ton.
+Wichtig: Der Brieftext folgt auf die Anrede „Liebe Kundinnen und Kunden,“ und beginnt deshalb absichtlich klein. Österreichische Wörter (Jänner, heuer) sind richtig. **Wort** ist Fettdruck und bleibt.
+Für jeden Fehler: "feld" = Kennung in eckigen Klammern, "alt" = die fehlerhafte Stelle exakt wie im Text (kurz, nur so lang wie nötig), "neu" = Ersatz für genau diese Stelle, "problem" = kurze Erklärung (max. 8 Wörter).
+Antworte als JSON: {"gesamt": "ein kurzer Satz", "funde": [{"feld": "f1", "alt": "…", "neu": "…", "problem": "…"}]}
+Wenn alles passt: leere Liste.
+
+${eingabe}`,
+    { json: true, temperatur: 0.1, denken: "low", maxTokens: 2000, signal }
+  );
+  const nachId = Object.fromEntries(felder.map((f) => [f.id, f]));
+  const funde = (Array.isArray(d.funde) ? d.funde : [])
+    .map((x) => {
+      const f = nachId[x.feld];
+      if (!f || !x.alt || x.alt === x.neu) return null;
+      return { pfad: f.pfad, feldname: f.name, alt: String(x.alt), neu: String(x.neu ?? ""), problem: String(x.problem || ""), passt: f.wert.includes(x.alt) };
+    })
+    .filter(Boolean);
+  return { funde, gesamt: d.gesamt || "" };
+}
+
+export async function blogBeitrag(nl, signal) {
   const d = await frage(
     `Schreibe aus diesem Newsletter einen Blog-Beitrag für den Bereich „News“ im Europack-Onlineshop (Shopware).
 Kein Brief: keine Anrede „Liebe Kundinnen und Kunden“, kein Gruß. Sachlich-freundlich, gut lesbar, 120 bis 220 Wörter. Termine als Liste.
 Antworte als JSON: {"titel": "…", "teaser": "1 bis 2 Sätze für die Übersicht", "absaetze": ["…"], "liste": ["…"], "meta_beschreibung": "max. 155 Zeichen"}
 
 ${zusammenfassung(nl)}`,
-    { json: true, temperatur: 0.5 }
+    { json: true, temperatur: 0.5, denken: "low", maxTokens: 1500, signal }
   );
   return d;
 }
