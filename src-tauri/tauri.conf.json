@@ -25,7 +25,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": "all",
     "createUpdaterArtifacts": true,
     "category": "Productivity",
     "shortDescription": "Newsletter für SuperMailer erstellen",
@@ -40,14 +40,26 @@
     "macOS": {
       "minimumSystemVersion": "11.0",
       "signingIdentity": "-"
-    }
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "German"
+        ]
+      }
+    },
+    "publisher": "EP Verpackungs GmbH"
   },
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2MjZCNEI4OEQ1NkI2RDIKUldUU3RsYU51TFFtMWcxdjdaS0g1dEdXaFVjcUszZGMwVHQySnY3NFhxWVhscVFBekYxKzFsSEgK",
       "endpoints": [
         "https://github.com/RolandSza/Newsletter-Studio/releases/latest/download/latest.json"
-      ]
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

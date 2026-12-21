@@ -29,8 +29,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   height: 56px; flex: none; display: flex; align-items: center; gap: 24px;
   padding: 0 18px; background: var(--weiss); border-bottom: 1px solid var(--linie);
 }
-.brand { display: flex; align-items: center; gap: 10px; width: 250px; }
-.brand-logo { width: 34px; height: 34px; border-radius: 8px 0 10px 0; }
+.brand { display: flex; align-items: center; gap: 12px; width: 250px; }
+.brand-logo { width: 54px; height: auto; display: block; }
 .brand-name { font-family: Georgia, "Times New Roman", serif; font-size: 17px; }
 .brand-sub { font-size: 11px; color: var(--muted); letter-spacing: .3px; }
 .tabs { display: flex; gap: 4px; }
