@@ -56,3 +56,9 @@ GitHub → Actions → „App bauen und veröffentlichen“ → Run workflow →
 - Schrittleiste und „Was fehlt noch?“ mit Sprung zur Stelle, ?-Erklärungen, Meldung bei Bildern, die nicht laden, und ohne Internet
 - „Fertig & exportieren“: Prüfung, Checkliste, Export, SuperMailer-Anleitung, Status setzen
 - KI: Diagnose testet auch das zweitneueste Flash, Fehler 400 → ohne Denk-Einstellung; weniger erfundene Fakten bei „Text aus Stichpunkten“
+
+## Version 0.4.0
+- Neues dunkles Design: ruhiger, augenschonend, eigene Linien-Symbole statt Emojis, sanfte Animationen (abschaltbar über die Systemeinstellung „Bewegung reduzieren“)
+- Abgleich sparsamer: liest nur Dateien, die sich geändert haben; Abgleich-Logik mit automatischen Tests (tests/abgleich.test.js)
+- Archiv für versendete Newsletter (nach Monat) und eigene Vorlagen („Als Vorlage speichern“, für alle im Team)
+- KI: volles Flash für lange Texte/Korrektur/Blog, Flash-Lite für kurze Aufgaben, automatischer Ersatz, wenn das Tageskontingent aufgebraucht ist; freigegebene Newsletter dienen als Stil-Muster

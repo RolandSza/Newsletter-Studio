@@ -30,7 +30,7 @@
 <!-- ===================== Newsletter ===================== -->
 <main id="view-studio" class="view active">
   <aside class="liste">
-    <button id="btn-neu" class="btn btn-primary btn-block">+ Neuer Newsletter</button>
+    <button id="btn-neu" class="btn btn-primary btn-block"><span class="ic-slot" data-ic="plus"></span>Neuer Newsletter</button>
     <input id="suche" class="suche" type="search" placeholder="Suchen …">
     <div class="seg liste-filter" id="liste-filter" hidden><button class="seg-btn active" data-f="alle">Alle</button><button class="seg-btn" data-f="meine">Meine</button></div>
     <div id="nl-liste" class="nl-liste"></div>
@@ -46,7 +46,7 @@
       </div>
       <div class="row-btns">
         <button id="btn-pruefen" class="btn" title="Prüft Wochentage, Längen, Bilder und Links">Prüfen</button>
-        <button id="btn-ki-pruefen" class="btn btn-ki" title="Gemini liest Korrektur: Tippfehler, Grammatik, Ton">✦ KI-Korrektur</button>
+        <button id="btn-ki-pruefen" class="btn btn-ki" title="Gemini liest Korrektur: Tippfehler, Grammatik, Ton"><span class="ic-slot" data-ic="ki"></span>KI-Korrektur</button>
       </div>
     </div>
     <div class="postfach">
@@ -60,11 +60,11 @@
     <div class="buehne"><div class="rahmen" id="rahmen"><iframe id="frame" title="Vorschau"></iframe></div></div>
     <div class="checks" id="checks"></div>
     <aside class="ki-panel" id="ki-panel" hidden>
-      <div class="ki-kopf"><span class="ki-stern">✦</span><strong id="ki-titel">KI-Hilfe</strong><button class="x" id="ki-x" title="Schließen (Esc)">✕</button></div>
+      <div class="ki-kopf"><span class="ki-stern ic-slot" data-ic="ki"></span><strong id="ki-titel">KI-Hilfe</strong><button class="x ic-slot" data-ic="x" id="ki-x" title="Schließen (Esc)"></button></div>
       <div class="ki-body" id="ki-body"></div>
     </aside>
     <div class="export">
-      <button class="btn btn-primary" data-copy="fertig" title="Prüfen, kontrollieren und exportieren – Schritt für Schritt">Fertig &amp; exportieren ›</button>
+      <button class="btn btn-primary" data-copy="fertig" title="Prüfen, kontrollieren und exportieren – Schritt für Schritt">Fertig &amp; exportieren</button>
       <button class="btn" data-copy="paket" title="Alle Dateien in einen Ordner speichern">Export-Paket</button>
       <button class="btn" data-copy="html">HTML kopieren</button>
       <button class="btn" data-copy="text">Textversion</button>
@@ -120,7 +120,7 @@
   <div class="seite schmal">
     <h2>Einstellungen</h2>
     <div class="card">
-      <h3>✦ KI-Hilfe einrichten</h3>
+      <h3>KI-Hilfe einrichten</h3>
       <p class="muted">Einmalig nötig. Der Schlüssel bleibt nur auf diesem Computer – nicht im Newsletter, nicht auf GitHub. Kundendaten nie in die KI eingeben.</p>
       <ol class="schritte" id="ki-schritte">
         <li><strong>Schlüssel holen:</strong> auf <code>aistudio.google.com</code> mit dem Google-Konto anmelden → „Get API key“ → „Create API key“ → kopieren.</li>
@@ -131,17 +131,22 @@
         <li><strong>Prüfen:</strong> <button class="btn btn-primary btn-klein" id="gem-pruefen">Prüfen &amp; speichern</button></li>
       </ol>
       <div id="gem-status" style="margin:10px 0"></div>
-      <div class="row-btns"><button class="btn" id="gem-test">Geschwindigkeit testen &amp; optimieren</button><button class="btn-text gefahr" id="gem-loeschen">Schlüssel entfernen</button></div>
+      <div class="row-btns"><button class="btn" id="gem-test">KI-Verbindung testen</button><button class="btn-text gefahr" id="gem-loeschen">Schlüssel entfernen</button></div>
       <details class="mehr" style="margin-top:12px">
-        <summary>Erweitert: KI-Modell</summary>
+        <summary>Erweitert: KI-Modelle</summary>
         <div class="feld" style="margin-top:8px">
+          <label>Für lange Texte, KI-Korrektur und Blog</label>
           <select id="gem-modell"></select>
-          <span class="hilfe">„Automatisch“ nimmt das stabile, schnelle Modell. Vorschau-Modelle sind oft überlastet und langsam – nur wählen, wenn Gemini Fehler meldet.</span>
+        </div>
+        <div class="feld">
+          <label>Für kurze Aufgaben (Betreff, Vorschautext, Umformulieren)</label>
+          <select id="gem-modell-schnell"></select>
+          <span class="hilfe">Das volle Flash-Modell hat in der Gratis-Version nur ca. 20 Anfragen am Tag, Flash-Lite ca. 500. Ist das volle Modell aufgebraucht, springt automatisch Flash-Lite ein. Vorschau-Modelle sind oft überlastet.</span>
         </div>
       </details>
     </div>
     <div class="card">
-      <h3>👥 Zusammenarbeit</h3>
+      <h3>Zusammenarbeit</h3>
       <p class="muted">Mit einem gemeinsamen Ordner auf dem Server sehen alle dieselben Newsletter, den Jahresplan und die eigenen Bilder. Ohne Ordner bleibt alles nur auf diesem Computer.</p>
       <div class="feld"><label>Ihr Name</label><input id="profil-name" placeholder="z. B. Roland" maxlength="30"><span class="hilfe">Wird bei den Newslettern angezeigt („zuletzt: Roland“) – ein Passwort ist nicht nötig.</span></div>
       <div class="feld"><label>Gemeinsamer Ordner</label>
@@ -180,7 +185,7 @@
   </div>
 </main>
 
-<div id="modal" class="modal" hidden><div class="modal-box"><div class="modal-head"><strong id="modal-titel"></strong><button class="x" id="modal-x">✕</button></div><div class="modal-body" id="modal-body"></div></div></div>
+<div id="modal" class="modal" hidden><div class="modal-box"><div class="modal-head"><strong id="modal-titel"></strong><button class="x ic-slot" data-ic="x" id="modal-x" title="Schließen (Esc)"></button></div><div class="modal-body" id="modal-body"></div></div></div>
 <div id="toast" class="toast"></div>
 
 <script src="vendor/docx.js"></script>

@@ -71,34 +71,73 @@ export async function ordnerEinrichten(pfad) {
 }
 
 // ---------- Newsletter ----------
+// Sparsam: Nur Dateien lesen, deren Änderungszeit oder Größe sich seit dem letzten Mal geändert hat.
+const cache = new Map(); // Dateipfad → { kennung, daten }
+async function kennung(pfad) {
+  try {
+    const st = await zeit(fsApi().stat(pfad));
+    return `${st.mtime ? new Date(st.mtime).getTime() : ""}:${st.size ?? ""}`;
+  } catch (e) {
+    return null; // stat nicht möglich → immer lesen
+  }
+}
 export async function alleNewsletter(pfad = ordner()) {
   const dir = verbinde(pfad, "newsletter");
   const eintraege = await zeit(fsApi().readDir(dir));
   const dateien = eintraege.filter((e) => /\.json$/i.test(e.name) && !e.isDirectory);
   const out = [];
+  let gelesen = 0;
   for (const d of dateien) {
+    const p = verbinde(dir, d.name);
+    const k = await kennung(p);
+    const c = cache.get(p);
+    if (k && c && c.kennung === k) {
+      out.push(c.daten);
+      continue;
+    }
     try {
-      out.push(await lies(verbinde(dir, d.name)));
+      const daten = await lies(p);
+      gelesen++;
+      if (k) cache.set(p, { kennung: k, daten });
+      out.push(daten);
     } catch (e) {
       // halb geschriebene oder kaputte Datei überspringen
     }
   }
+  alleNewsletter.zuletztGelesen = gelesen;
   return out.filter((n) => n && n.id);
 }
 export async function speichereNewsletter(nl, pfad = ordner()) {
-  await schreibe(verbinde(pfad, "newsletter", nl.id + ".json"), nl);
+  const p = verbinde(pfad, "newsletter", nl.id + ".json");
+  await schreibe(p, nl);
+  cache.delete(p);
 }
 
 // ---------- Sperren ----------
 const SPERR_DAUER = 3 * 60 * 1000;
-export async function sperreLesen(id, pfad = ordner()) {
-  try {
-    const s = await lies(verbinde(pfad, "sperren", id + ".json"));
-    if (!s || s.frei || Date.now() - s.zeit > SPERR_DAUER || s.rechner === rechnerId()) return null;
-    return s;
-  } catch (e) {
-    return null;
+const sperrCache = new Map();
+// Alle fremden, gültigen Sperren auf einmal – liest nur Sperr-Dateien, die sich geändert haben
+export async function alleSperren(pfad = ordner()) {
+  const dir = verbinde(pfad, "sperren");
+  const eintraege = await zeit(fsApi().readDir(dir));
+  const out = {};
+  for (const e of eintraege) {
+    if (!/\.json$/i.test(e.name)) continue;
+    const p = verbinde(dir, e.name);
+    const k = await kennung(p);
+    let s = k && sperrCache.get(p)?.kennung === k ? sperrCache.get(p).daten : null;
+    if (!s) {
+      try {
+        s = await lies(p);
+        if (k) sperrCache.set(p, { kennung: k, daten: s });
+      } catch (err) {
+        continue;
+      }
+    }
+    if (!s || s.frei || s.rechner === rechnerId() || Date.now() - s.zeit > SPERR_DAUER) continue;
+    out[e.name.replace(/\.json$/i, "")] = s;
   }
+  return out;
 }
 export async function sperreSetzen(id, wer, pfad = ordner()) {
   await schreibe(verbinde(pfad, "sperren", id + ".json"), { wer, rechner: rechnerId(), zeit: Date.now() });

@@ -161,6 +161,29 @@
           "path": "**"
         }
       ]
+    },
+    {
+      "identifier": "fs:allow-stat",
+      "allow": [
+        {
+          "path": "$HOME/**"
+        },
+        {
+          "path": "$DOCUMENT/**"
+        },
+        {
+          "path": "$DESKTOP/**"
+        },
+        {
+          "path": "$DOWNLOAD/**"
+        },
+        {
+          "path": "/Volumes/**"
+        },
+        {
+          "path": "**"
+        }
+      ]
     }
   ]
 }

@@ -68,10 +68,28 @@ export async function modelleLaden(schluessel) {
     .filter((m) => /^gemini/i.test(m.id) && !/embedding|image|tts|audio|live|vision|thinking|computer|robotics|nano|banana|learnlm|gemma/i.test(m.id))
     .sort((a, b) => rang(a) - rang(b));
 }
+// Zwei Stufen: „gut“ (volles Flash – lange Texte, Korrektur, Blog) und „schnell“ (Flash-Lite – Betreff, Vorschautext, Umformulieren).
+// Das volle Flash hat in der Gratis-Stufe nur ca. 20 Anfragen am Tag, Lite ca. 500. Ist „gut“ aufgebraucht, springt Lite ein.
 export const empfohlen = (liste) => (liste || []).slice().sort((a, b) => rang(a) - rang(b))[0];
-export function aktuellesModell(e = einstellungen()) {
+export const empfohlenSchnell = (liste) => (liste || []).filter((m) => /lite/i.test(m.id) && !istVorschau(m.id)).sort((a, b) => versionsNr(b.id) - versionsNr(a.id))[0];
+export function aktuellesModell(e = einstellungen(), stufe = "gut") {
+  if (stufe === "schnell") {
+    if (e.wahlSchnell && e.wahlSchnell !== "auto") return e.wahlSchnell;
+    return empfohlenSchnell(e.modelle)?.id || aktuellesModell(e, "gut");
+  }
   if (e.wahl && e.wahl !== "auto") return e.wahl;
   return empfohlen(e.modelle)?.id || "gemini-2.5-flash";
+}
+// Die App kann sich benachrichtigen lassen, wenn statt des vollen Modells Lite einspringt
+let ersatzHinweis = () => {};
+export const beiErsatz = (fn) => (ersatzHinweis = fn);
+// Beispiele freigegebener Newsletter (setzt die App) – damit die KI den Europack-Ton trifft
+let beispielQuelle = () => [];
+export const setzeBeispiele = (fn) => (beispielQuelle = fn);
+function beispielText() {
+  const b = (beispielQuelle() || []).filter((x) => x && x.text).slice(0, 2);
+  if (!b.length) return "";
+  return `\n\nSo klingen freigegebene Europack-Newsletter (nur Ton, Satzlänge und Aufbau übernehmen – keine Inhalte, Daten oder Fristen daraus):\n${b.map((x, i) => `--- Beispiel ${i + 1} ---\nÜberschrift: ${x.ueberschrift || ""}\nLiebe Kundinnen und Kunden,\n${x.text}`).join("\n")}`;
 }
 
 // ---------- „Nachdenken“ je nach Modell ----------
@@ -114,14 +132,27 @@ function mitZeitlimit(start, ms, aussen) {
   });
 }
 
-async function frage(prompt, { json = false, temperatur = 0.7, denken = "minimal", maxTokens = 2048, signal } = {}) {
+async function frage(prompt, opt = {}) {
+  const e = einstellungen();
+  const stufe = opt.stufe || "gut";
+  try {
+    return await frageModell(prompt, opt, aktuellesModell(e, stufe), opt.mitBeispielen);
+  } catch (err) {
+    const ersatz = aktuellesModell(e, "schnell");
+    if (stufe === "gut" && err.kontingent && ersatz !== aktuellesModell(e, "gut")) {
+      ersatzHinweis(ersatz);
+      return frageModell(prompt, opt, ersatz, opt.mitBeispielen);
+    }
+    throw err;
+  }
+}
+async function frageModell(prompt, { json = false, temperatur = 0.7, denken = "minimal", maxTokens = 2048, signal } = {}, modell, mitBeispielen) {
   const e = einstellungen();
   if (!e.schluessel) throw new Error("Bitte zuerst unter Einstellungen den Gemini-Schlüssel eintragen.");
-  const modell = aktuellesModell(e);
   const v3 = versionsNr(modell) >= 3;
   let denk = (e.ohneDenken || []).includes(modell) ? null : denkConfig(modell, denken);
   const body = () => ({
-    systemInstruction: { parts: [{ text: STIL }] },
+    systemInstruction: { parts: [{ text: STIL + (mitBeispielen ? beispielText() : "") }] },
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     generationConfig: {
       ...(v3 ? {} : { temperature: temperatur }),
@@ -164,7 +195,7 @@ async function frage(prompt, { json = false, temperatur = 0.7, denken = "minimal
       await new Promise((ok) => setTimeout(ok, 1500 * (versuch + 1)));
       continue;
     }
-    if (r.status === 429) throw new Error("Gemini-Kontingent für den Moment erreicht. Bitte in einer Minute nochmal versuchen.");
+    if (r.status === 429) throw Object.assign(new Error("Gemini-Kontingent erreicht (Gratis-Stufe). Bitte später nochmal versuchen."), { kontingent: true });
     if (r.status === 400 || r.status === 403) throw new Error("Gemini lehnt die Anfrage ab. Ist der Schlüssel noch gültig?");
     if (r.status === 404) throw new Error("Das gewählte KI-Modell gibt es nicht mehr. Bitte unter Einstellungen „Automatisch“ wählen.");
     if (r.status >= 500) throw new Error("Gemini ist gerade überlastet. Bitte gleich nochmal versuchen.");
@@ -218,7 +249,7 @@ export async function betreffVorschlaege(nl, signal) {
 Antworte als JSON: {"vorschlaege": ["…", "…"]}
 
 ${zusammenfassung(nl)}`,
-    { json: true, temperatur: 0.9, maxTokens: 800, signal }
+    { json: true, temperatur: 0.9, maxTokens: 800, signal, stufe: "schnell" }
   );
   return (d.vorschlaege || []).map(String).filter(Boolean);
 }
@@ -229,7 +260,7 @@ export async function vorschautextVorschlaege(nl, signal) {
 Antworte als JSON: {"vorschlaege": ["…", "…", "…"]}
 
 ${zusammenfassung(nl)}`,
-    { json: true, temperatur: 0.8, maxTokens: 800, signal }
+    { json: true, temperatur: 0.8, maxTokens: 800, signal, stufe: "schnell" }
   );
   return (d.vorschlaege || []).map(String).filter(Boolean);
 }
@@ -247,7 +278,7 @@ Antworte als JSON: {"dachzeile": "…", "ueberschrift": "…", "text": "…"}
 
 Bisheriger Stand:
 ${zusammenfassung(nl)}`,
-    { json: true, denken: "low", maxTokens: 1200, signal }
+    { json: true, denken: "low", maxTokens: 1200, signal, stufe: "gut", mitBeispielen: true }
   );
   return { dachzeile: d.dachzeile || "", ueberschrift: d.ueberschrift || "", text: d.text || "" };
 }
@@ -267,7 +298,7 @@ Behalte Absätze (Leerzeilen), **fett** markierte Stellen und alle Daten, Zahlen
 
 Text:
 ${text}`,
-    { temperatur: art === "korrigieren" ? 0.1 : 0.6, maxTokens: 1500, signal }
+    { temperatur: art === "korrigieren" ? 0.1 : 0.6, maxTokens: 1500, signal, stufe: "schnell", mitBeispielen: art === "freundlicher" || art === "sachlicher" }
   );
   return t.replace(/^["„]|["“]$/g, "").trim();
 }
@@ -317,7 +348,7 @@ Antworte als JSON: {"gesamt": "ein kurzer Satz", "funde": [{"feld": "f1", "alt":
 Wenn alles passt: leere Liste.
 
 ${eingabe}`,
-    { json: true, temperatur: 0.1, denken: "low", maxTokens: 2000, signal }
+    { json: true, temperatur: 0.1, denken: "low", maxTokens: 2000, signal, stufe: "gut" }
   );
   const nachId = Object.fromEntries(felder.map((f) => [f.id, f]));
   const funde = (Array.isArray(d.funde) ? d.funde : [])
@@ -337,7 +368,7 @@ Kein Brief: keine Anrede „Liebe Kundinnen und Kunden“, kein Gruß. Sachlich-
 Antworte als JSON: {"titel": "…", "teaser": "1 bis 2 Sätze für die Übersicht", "absaetze": ["…"], "liste": ["…"], "meta_beschreibung": "max. 155 Zeichen"}
 
 ${zusammenfassung(nl)}`,
-    { json: true, temperatur: 0.5, denken: "low", maxTokens: 1500, signal }
+    { json: true, temperatur: 0.5, denken: "low", maxTokens: 1500, signal, stufe: "gut" }
   );
   return d;
 }
@@ -361,27 +392,17 @@ export function blogOhneKI(nl) {
 export async function diagnose(fortschritt) {
   const e = einstellungen();
   if (!e.schluessel) throw new Error("Bitte zuerst den Schlüssel eintragen.");
-  const liste = e.modelle || [];
-  const stabil = liste.filter((m) => !istVorschau(m.id));
-  const kandidaten = [];
-  const nimm = (re) => {
-    const m = stabil.find((x) => re.test(x.id) && !kandidaten.includes(x.id));
-    if (m) kandidaten.push(m.id);
-  };
-  nimm(/flash(?!.*lite)/i); // neuestes stabiles Flash
-  nimm(/flash(?!.*lite)/i); // nächstälteres stabiles Flash (z. B. 3.5)
-  nimm(/flash-lite/i); // Lite (am schnellsten)
-  if (!kandidaten.length) kandidaten.push("gemini-2.5-flash");
-  const wege = hatModul() ? ["direkt", "modul"] : ["direkt"];
+  // Sparsam: nur die zwei Modelle, die die App wirklich nutzt – jedes einmal (anderer Weg nur, wenn es nicht klappt)
+  const kandidaten = [...new Set([aktuellesModell(e, "gut"), aktuellesModell(e, "schnell")])];
   const ergebnisse = [];
-  for (const modell of kandidaten) {
-    for (const weg of wege) {
-      const t0 = Date.now();
-      let ok = false, info = "";
-      try {
-        const v3 = versionsNr(modell) >= 3;
-        let denk = denkConfig(modell, "minimal");
-        const anfrage = () => mitZeitlimit(
+  const teste = async (modell, weg) => {
+    const t0 = Date.now();
+    let ok = false, info = "", kontingent = false;
+    try {
+      const v3 = versionsNr(modell) >= 3;
+      let denk = (e.ohneDenken || []).includes(modell) ? null : denkConfig(modell, "minimal");
+      const anfrage = () =>
+        mitZeitlimit(
           (signal) =>
             wegHolen(weg, `${BASE}/models/${encodeURIComponent(modell)}:generateContent`, {
               method: "POST",
@@ -394,26 +415,34 @@ export async function diagnose(fortschritt) {
             }),
           20000
         );
-        let r = await anfrage();
-        if (r.status === 400 && denk) {
-          denk = null; // Modell kennt die Denk-Einstellung nicht → ohne
-          r = await anfrage();
-        }
-        if (r.ok) {
-          ok = true;
-          if (!denk) speichereEinstellungen({ ...einstellungen(), ohneDenken: [...new Set([...(einstellungen().ohneDenken || []), modell])] });
-        } else info = r.status === 429 ? "Kontingent erreicht" : r.status === 404 ? "Modell nicht verfügbar" : `Fehler ${r.status}`;
-      } catch (err) {
-        info = err.zeit ? "Zeitüberschreitung (über 20 s)" : "Keine Verbindung";
+      let r = await anfrage();
+      if (r.status === 400 && denk) {
+        denk = null; // Modell kennt die Denk-Einstellung nicht → ohne
+        r = await anfrage();
       }
-      const sek = (Date.now() - t0) / 1000;
-      ergebnisse.push({ modell, weg, ok, sek, info });
-      fortschritt?.(ergebnisse);
+      if (r.ok) {
+        ok = true;
+        if (!denk) speichereEinstellungen({ ...einstellungen(), ohneDenken: [...new Set([...(einstellungen().ohneDenken || []), modell])] });
+      } else {
+        kontingent = r.status === 429;
+        info = kontingent ? "Tageskontingent erreicht" : r.status === 404 ? "Modell nicht verfügbar" : `Fehler ${r.status}`;
+      }
+    } catch (err) {
+      info = err.zeit ? "Zeitüberschreitung (über 20 s)" : "Keine Verbindung";
+    }
+    const x = { modell, weg, ok, sek: (Date.now() - t0) / 1000, info, kontingent, stufe: modell === aktuellesModell(e, "gut") ? "Lange Texte & Korrektur" : "Kurze Aufgaben" };
+    ergebnisse.push(x);
+    fortschritt?.(ergebnisse);
+    return x;
+  };
+  const weg = aktuellerWeg(e);
+  for (const m of kandidaten) {
+    const x = await teste(m, weg);
+    if (!x.ok && !x.kontingent && hatModul()) {
+      const y = await teste(m, weg === "direkt" ? "modul" : "direkt");
+      if (y.ok) speichereEinstellungen({ ...einstellungen(), weg: y.weg });
     }
   }
-  // Qualität vor Tempo: volles Flash, solange es unter 8 s antwortet – sonst das schnellste
   const ok = ergebnisse.filter((x) => x.ok).sort((a, b) => a.sek - b.sek);
-  const beste = ok.find((x) => !/lite/i.test(x.modell) && x.sek <= 8) || ok[0];
-  if (beste) speichereEinstellungen({ ...einstellungen(), wahl: beste.modell, weg: beste.weg });
-  return { ergebnisse, beste };
+  return { ergebnisse, beste: ok[0] };
 }

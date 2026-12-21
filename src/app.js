@@ -6,6 +6,8 @@ import { vonShopLink, alleBilder, bildMerken, bildVergessen, eigeneBilder, inApp
 import { paketDateien, speichereOrdner, blogHtml, kannSpeichern } from "./export.js";
 import { PLAN_2027, STREAMS } from "./plan2027.js";
 import * as A from "./ablage.js";
+import { ICON, bausteinIcon } from "./icons.js";
+import { planeAbgleich } from "./abgleich.js";
 
 const KEY = "ep_studio_v1";
 const KEY_VERLAUF = "ep_verlauf_v1";
@@ -19,6 +21,9 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const T = window.__TAURI__;
 const MAC = /Mac/i.test(navigator.platform);
+
+// Symbole in statischen Knöpfen (index.html) einsetzen
+document.querySelectorAll(".ic-slot").forEach((el) => (el.innerHTML = ICON[el.dataset.ic] || ""));
 
 // ============================================================ Daten
 const lesen = (k, d) => {
@@ -204,7 +209,24 @@ function kiNoetig() {
     e.wahl = "auto";
     KI.speichereEinstellungen(e);
   }
+  // Ab 0.4: Lite ist für kurze Aufgaben da, das volle Flash für lange Texte (mit automatischem Ersatz)
+  if (e.schluessel && !e.v04) {
+    if (e.wahl && /lite/i.test(e.wahl)) (e.wahlSchnell = e.wahl), (e.wahl = "auto");
+    e.v04 = true;
+    KI.speichereEinstellungen(e);
+  }
 })();
+KI.beiErsatz((m) => toast(`Das große KI-Modell ist für heute aufgebraucht – diesmal schreibt ${m}.`, true));
+// Freigegebene Newsletter als Stil-Muster für die KI (sonst die freigegebenen Standardvorlagen)
+KI.setzeBeispiele(() => {
+  const ein = (n) => (n.bausteine || []).find((b) => b.typ === "einleitung" && b.text);
+  const eigene = db.newsletter
+    .filter((n) => ["Freigegeben", "Versendet"].includes(n.status) && ein(n))
+    .sort((a, b) => (b.versand || "").localeCompare(a.versand || ""))
+    .map((n) => ein(n));
+  const standard = ["termine", "branche"].map((id) => ein(VORLAGEN.find((v) => v.id === id).erstelle())).filter(Boolean);
+  return [...eigene, ...standard].slice(0, 2).map((b) => ({ ueberschrift: b.ueberschrift, text: b.text }));
+});
 
 // ============================================================ Gemeinsamer Ordner (Server)
 // Jeder Newsletter ist eine Datei im Server-Ordner. Abgleich alle 15 Sekunden und nach jeder Änderung.
@@ -230,74 +252,47 @@ async function abgleich() {
   if (!A.ordner() || abgleichLaeuft) return;
   abgleichLaeuft = true;
   const synced = lesen(KEY_SYNC, {});
-  let geaendertListe = false, aktivNeu = false;
   try {
-    // 1. Vom Server holen
+    // 1. Server lesen (nur geänderte Dateien) und planen
     const remote = await A.alleNewsletter();
-    for (const r of remote) {
-      const i = db.newsletter.findIndex((n) => n.id === r.id);
-      const lokal = db.newsletter[i];
-      if (r.geloescht) {
-        if (lokal && (lokal.geaendert || 0) <= r.geaendert) {
-          standSichern("Auf anderem Computer gelöscht", lokal);
-          db.newsletter.splice(i, 1);
-          if (db.aktiv === r.id) (db.aktiv = db.newsletter[0]?.id), (aktivNeu = true);
-          geaendertListe = true;
-        }
-        synced[r.id] = r.geaendert;
-        continue;
-      }
-      if (!lokal) {
-        if (lesen(KEY_LOESCH, []).includes(r.id)) continue;
-        db.newsletter.push(r);
-        synced[r.id] = r.geaendert;
-        geaendertListe = true;
-      } else if ((r.geaendert || 0) > (lokal.geaendert || 0)) {
-        if ((lokal.geaendert || 0) > (synced[r.id] || 0)) standSichern("Vor dem Abgleich (auch auf anderem Computer geändert)", lokal);
-        if (r.id === db.aktiv && imEditorAmTippen()) continue; // nicht unter den Fingern wegziehen – beim nächsten Mal
-        Object.keys(lokal).forEach((k) => delete lokal[k]);
-        Object.assign(lokal, r);
-        synced[r.id] = r.geaendert;
-        geaendertListe = true;
-        if (r.id === db.aktiv) aktivNeu = true;
-      }
+    const plan = planeAbgleich({ lokal: db.newsletter, remote, synced, loesch: lesen(KEY_LOESCH, []), aktivId: db.aktiv, tippt: imEditorAmTippen() });
+    plan.verlauf.forEach((v) => standSichern(v.grund, v.nl));
+    // Objekte des aktiven Newsletters möglichst behalten (Rückgängig-Liste usw.)
+    db.newsletter = plan.liste;
+    if (plan.neuesAktiv !== db.aktiv) (db.aktiv = plan.neuesAktiv), offen.clear();
+    // 2. Eigene Änderungen hochladen – synced erst nach erfolgreichem Schreiben
+    for (const n of plan.hochladen) {
+      const ziel = db.newsletter.find((x) => x.id === n.id);
+      if (ich()) ziel.bearbeitetVon = ich();
+      ziel.erstelltVon ||= ich();
+      const stand = ziel.geaendert; // Stand beim Schreiben – spätere Eingaben gelten weiter als „ungespeichert“
+      await A.speichereNewsletter(ziel);
+      plan.synced[n.id] = stand;
     }
-    // 2. Eigene Änderungen hochladen
-    for (const n of db.newsletter) {
-      if (n.beispiel && n.beispiel === n.geaendert) continue;
-      if ((n.geaendert || 0) > (synced[n.id] || 0)) {
-        if (ich()) n.bearbeitetVon = ich();
-        n.erstelltVon ||= ich();
-        await A.speichereNewsletter(n);
-        synced[n.id] = n.geaendert;
-      }
-    }
-    const loesch = lesen(KEY_LOESCH, []);
-    for (const id of loesch) await A.speichereNewsletter({ id, geloescht: true, geaendert: Date.now(), von: ich() });
+    for (const id of plan.grabsteine) await A.speichereNewsletter({ id, geloescht: true, geaendert: Date.now(), von: ich() });
     localStorage.setItem(KEY_LOESCH, "[]");
     // 3. Wer arbeitet gerade woran?
-    for (const n of db.newsletter) {
-      const s = await A.sperreLesen(n.id);
-      const vorher = !!sperrenFremd[n.id];
-      if (s) sperrenFremd[n.id] = s;
-      else delete sperrenFremd[n.id];
-      if (n.id === db.aktiv && vorher !== !!s) aktivNeu = true;
-      if (vorher !== !!s) geaendertListe = true;
+    const sp = await A.alleSperren();
+    let sperrWechsel = false;
+    for (const id of new Set([...Object.keys(sperrenFremd), ...Object.keys(sp)])) {
+      if (!!sperrenFremd[id] !== !!sp[id]) sperrWechsel = true;
+      if (sp[id]) sperrenFremd[id] = sp[id];
+      else delete sperrenFremd[id];
     }
     if (eigeneSperre && Date.now() - eigeneSperre.zeit > 60000) await sperreFuer(eigeneSperre.id, true);
     await gemeinsameDaten();
-    localStorage.setItem(KEY_SYNC, JSON.stringify(synced));
+    localStorage.setItem(KEY_SYNC, JSON.stringify(plan.synced));
     localStorage.setItem(KEY, JSON.stringify(db));
     zuletztAbgeglichen = Date.now();
+    if (serverOk === false) toast("Server wieder erreichbar – alles abgeglichen");
     serverOk = true;
-    syncStatus("● Server verbunden", "ok");
-    if (geaendertListe) renderListe();
-    if (aktivNeu && !imEditorAmTippen()) (renderEditor(), renderVorschau());
+    syncStatus("Server verbunden", "ok");
+    if (plan.listeGeaendert || sperrWechsel) renderListe();
+    if ((plan.aktivGeaendert || sperrWechsel) && !imEditorAmTippen()) (renderEditor(), renderVorschau());
   } catch (err) {
-    localStorage.setItem(KEY_SYNC, JSON.stringify(synced));
     if (serverOk !== false) toast("Server nicht erreichbar – Ihre Änderungen bleiben hier gespeichert und werden später übertragen.", true);
     serverOk = false;
-    syncStatus("● Server nicht erreichbar – wird später abgeglichen", "fehler");
+    syncStatus("Server nicht erreichbar", "fehler");
   }
   abgleichLaeuft = false;
 }
@@ -334,6 +329,17 @@ async function gemeinsameDaten() {
     localStorage.setItem("ep_plan_zeit_v1", String(jp.zeit));
     if ($("#view-plan").classList.contains("active")) renderPlan();
   } else if (!jp && lesen(KEY_PLAN, null)) await planTeilen();
+  // eigene Vorlagen: zusammenführen (gelöschte bleiben als Grabstein)
+  const rv = (await A.liesGemeinsam("vorlagen"))?.vorlagen || [];
+  const lv = lesen(KEY_VORLAGEN, []);
+  const vMap = new Map();
+  [...rv, ...lv].forEach((v) => {
+    const alt = vMap.get(v.id);
+    if (!alt || (v.zeit || 0) > (alt.zeit || 0)) vMap.set(v.id, v);
+  });
+  const vAlle = [...vMap.values()];
+  if (JSON.stringify(vAlle) !== JSON.stringify(lv)) localStorage.setItem(KEY_VORLAGEN, JSON.stringify(vAlle));
+  if (JSON.stringify(vAlle) !== JSON.stringify(rv)) await A.schreibeGemeinsam("vorlagen", { zeit: Date.now(), vorlagen: vAlle });
   // eigene Bilder: zusammenführen
   const rb = (await A.liesGemeinsam("bilder"))?.bilder || [];
   const lokal = eigeneBilder();
@@ -354,10 +360,10 @@ function einfuehrung(immer) {
     `<div class="intro">
       <div class="intro-schritt"><b>1</b><div><strong>Newsletter wählen oder anlegen</strong><span>Links in der Liste – oder im Tab „Jahresplan“ auf „Anlegen“ klicken.</span></div></div>
       <div class="intro-schritt"><b>2</b><div><strong>Texte und Bilder eintragen</strong><span>In der Mitte. Ein Klick auf einen Bereich in der Vorschau öffnet die passende Stelle. Bilder holen Sie per Shop-Link.</span></div></div>
-      <div class="intro-schritt"><b>3</b><div><strong>Mit ✦ KI-Hilfe schneller schreiben</strong><span>Vorschläge für Betreff und Vorschautext, Text aus Stichpunkten, KI-Korrektur. Die Ergebnisse erscheinen rechts – Sie können dabei weiterarbeiten.</span></div></div>
+      <div class="intro-schritt"><b>3</b><div><strong>Mit KI-Hilfe schneller schreiben</strong><span>Vorschläge für Betreff und Vorschautext, Text aus Stichpunkten, KI-Korrektur. Die Ergebnisse erscheinen rechts – Sie können dabei weiterarbeiten.</span></div></div>
       <div class="intro-schritt"><b>4</b><div><strong>Prüfen und exportieren</strong><span>Unten rechts: „Prüfen“, dann „Export-Paket“ oder „HTML kopieren“ für SuperMailer.</span></div></div>
       <div class="feld" style="margin-top:6px"><label>Wie heißen Sie?</label><input id="intro-name" value="${esc(ich())}" placeholder="Vorname genügt"><span class="hilfe">Damit Kolleginnen und Kollegen sehen, wer woran arbeitet.</span></div>
-      <p class="hilfe">Alles wird automatisch gespeichert. Fehler lassen sich mit ↶ rückgängig machen. Diese Anleitung finden Sie jederzeit unter Einstellungen.</p>
+      <p class="hilfe">Alles wird automatisch gespeichert. Fehler lassen sich mit „Rückgängig“ (Pfeil oben) zurücknehmen. Diese Anleitung finden Sie jederzeit unter Einstellungen.</p>
       <div class="row-btns"><button class="btn btn-primary" id="intro-ok">Los geht’s</button>${A.kannOrdner() && !A.ordner() ? `<button class="btn" id="intro-ordner">Gemeinsamen Ordner einrichten</button>` : ""}${KI.istBereit() ? "" : `<button class="btn" id="intro-ki">KI-Hilfe einrichten</button>`}</div>
     </div>`
   );
@@ -365,7 +371,7 @@ function einfuehrung(immer) {
   const nameMerken = () => {
     const name = $("#intro-name").value.trim().slice(0, 30);
     if (name) localStorage.setItem(KEY_PROFIL, JSON.stringify({ name }));
-    $("#wer-bin-ich").textContent = ich() ? "👤 " + ich() : "";
+    $("#wer-bin-ich").innerHTML = ich() ? ICON.person + esc(ich()) : "";
   };
   $("#intro-ok").onclick = () => (nameMerken(), modalZu(), renderListe());
   if ($("#intro-ki")) $("#intro-ki").onclick = () => (nameMerken(), modalZu(), zeigeTab("einstellungen"));
@@ -384,6 +390,7 @@ $$(".tab").forEach((t) => (t.onclick = () => zeigeTab(t.dataset.view)));
 
 // ============================================================ Liste
 let listeFilter = "alle";
+let archivOffen = false;
 function renderListe() {
   const q = ($("#suche").value || "").toLowerCase();
   const geteilt = !!A.ordner() && !!ich();
@@ -393,18 +400,34 @@ function renderListe() {
     .filter((n) => !q || (n.titel + " " + n.betreff + " " + n.zielgruppe).toLowerCase().includes(q))
     .filter((n) => !geteilt || listeFilter === "alle" || n.erstelltVon === ich() || n.bearbeitetVon === ich() || !n.erstelltVon)
     .sort((a, b) => (a.versand || "9").localeCompare(b.versand || "9"));
-  $("#nl-liste").innerHTML =
-    items
-      .map(
-        (n) => `<div class="nl-item ${n.id === db.aktiv ? "active" : ""}" data-id="${n.id}">
-        <div class="nl-titel"><span>${esc(n.titel)}</span><button class="nl-weg" data-weg="${n.id}" title="Newsletter löschen">✕</button></div>
+  const karte = (n) => `<div class="nl-item ${n.id === db.aktiv ? "active" : ""}" data-id="${n.id}">
+        <div class="nl-titel"><span>${esc(n.titel)}</span><button class="nl-weg" data-weg="${n.id}" title="Newsletter löschen">${ICON.x}</button></div>
         <div class="nl-meta"><span>${n.versand ? datumText(n.versand) : "ohne Datum"}</span><span class="status ${STATUS_KLASSE[n.status] || ""}">${esc(n.status)}</span></div>
-        ${geteilt && (n.bearbeitetVon || n.erstelltVon) ? `<div class="nl-wer">${sperrenFremd[n.id] ? `<span class="rot">● ${esc(sperrenFremd[n.id].wer)} arbeitet gerade daran</span>` : `zuletzt: ${esc(n.bearbeitetVon || n.erstelltVon)}`}</div>` : ""}
-      </div>`
-      )
-      .join("") || `<p class="muted">Nichts gefunden.</p>`;
+        ${geteilt && (n.bearbeitetVon || n.erstelltVon) ? `<div class="nl-wer">${sperrenFremd[n.id] ? `<span class="rot"><i class="punkt"></i>${esc(sperrenFremd[n.id].wer)} arbeitet gerade daran</span>` : `zuletzt: ${esc(n.bearbeitetVon || n.erstelltVon)}`}</div>` : ""}
+      </div>`;
+  // Versendete Newsletter wandern ins Archiv (nach Monat gruppiert)
+  const aktuell = items.filter((n) => n.status !== "Versendet" || n.id === db.aktiv && !archivOffen);
+  const archiv = items.filter((n) => !aktuell.includes(n)).sort((a, b) => (b.versand || "").localeCompare(a.versand || ""));
+  const MONATE = ["Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+  const monat = (iso) => (iso ? `${MONATE[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}` : "Ohne Datum");
+  let archivHtml = "";
+  if (archiv.length) {
+    let letzter = "";
+    archivHtml = `<button class="archiv-kopf ${archivOffen ? "offen" : ""}" data-archiv>${ICON.pfeil}Archiv – versendet <span>${archiv.length}</span></button>`;
+    if (archivOffen)
+      archivHtml += `<div class="archiv">${archiv
+        .map((n) => {
+          const m = monat(n.versand);
+          const kopf = m !== letzter ? `<div class="monat-kopf">${m}</div>` : "";
+          letzter = m;
+          return kopf + karte(n);
+        })
+        .join("")}</div>`;
+  }
+  $("#nl-liste").innerHTML = (aktuell.map(karte).join("") || `<p class="muted leer-hinweis">${q ? "Nichts gefunden." : "Noch keine offenen Newsletter."}</p>`) + archivHtml;
 }
 $("#nl-liste").onclick = (e) => {
+  if (e.target.closest("[data-archiv]")) return (archivOffen = !archivOffen), renderListe();
   const weg = e.target.closest("[data-weg]");
   if (weg) return nlLoeschen(weg.dataset.weg);
   const it = e.target.closest(".nl-item");
@@ -451,16 +474,58 @@ async function nlLoeschen(id) {
     },
   });
 }
+// Eigene Vorlagen (aus guten Newslettern gespeichert, über den gemeinsamen Ordner für alle)
+const KEY_VORLAGEN = "ep_vorlagen_v1";
+const eigeneVorlagen = () => lesen(KEY_VORLAGEN, []).filter((v) => !v.geloescht);
+function alsVorlageSpeichern() {
+  const n = aktiv();
+  modal(
+    "Als Vorlage speichern",
+    `<p class="muted" style="margin-top:0">Aufbau, Texte und Bilder dieses Newsletters werden zur Vorlage. Beim nächsten „Neuer Newsletter“ steht sie zur Auswahl – ${A.ordner() ? "für alle im Team" : "auf diesem Computer"}.</p>
+     <div class="feld"><label>Name der Vorlage</label><input id="vl-name" value="${esc(n.titel)}" maxlength="50"></div>
+     <div class="feld"><label>Wofür? (kurz)</label><input id="vl-besch" placeholder="z. B. Saison-Newsletter für Bäckereien mit Fristen" maxlength="90"></div>
+     <div class="row-btns"><button class="btn btn-primary" id="vl-ok">Speichern</button></div>`
+  );
+  $("#vl-name").select();
+  $("#vl-ok").onclick = () => {
+    const kopie = JSON.parse(JSON.stringify(n));
+    ["id", "status", "planNr", "versand", "erstelltVon", "bearbeitetVon", "exportiert", "beispiel", "geaendert"].forEach((k) => delete kopie[k]);
+    const liste = lesen(KEY_VORLAGEN, []);
+    liste.push({ id: neueId("v"), name: $("#vl-name").value.trim() || n.titel, beschreibung: $("#vl-besch").value.trim(), von: ich(), zeit: Date.now(), nl: kopie });
+    localStorage.setItem(KEY_VORLAGEN, JSON.stringify(liste));
+    modalZu();
+    toast("Vorlage gespeichert");
+    abgleichBald(300);
+  };
+}
+function ausEigenerVorlage(v) {
+  const nl = JSON.parse(JSON.stringify(v.nl));
+  nl.bausteine.forEach((b) => (b.id = neueId("b")));
+  return { ...nl, id: neueId("n"), status: "In Arbeit", versand: "", erstelltVon: ich(), geaendert: Date.now() };
+}
 $("#btn-neu").onclick = () => {
+  const eigene = eigeneVorlagen();
   modal(
     "Neuer Newsletter",
     `<p class="muted" style="margin-top:0">Womit möchten Sie starten? Alles lässt sich danach frei ändern. Newsletter aus dem Jahresplan legen Sie am besten im Tab „Jahresplan“ an.</p>
-     <div class="vorlagen">${VORLAGEN.map((v) => `<button class="vorlage" data-v="${v.id}"><strong>${esc(v.name)}</strong><span>${esc(v.beschreibung)}</span></button>`).join("")}</div>`
+     ${eigene.length ? `<h4 class="gruppe">Eigene Vorlagen</h4><div class="vorlagen">${eigene.map((v) => `<div class="vorlage eigen" data-ev="${v.id}"><strong>${esc(v.name)}</strong><span>${esc(v.beschreibung || "")}${v.von ? ` · von ${esc(v.von)}` : ""}</span><button class="vorlage-weg" data-evweg="${v.id}" title="Vorlage löschen">${ICON.x}</button></div>`).join("")}</div><h4 class="gruppe">Standard</h4>` : ""}
+     <div class="vorlagen">${VORLAGEN.map((v) => `<button class="vorlage" data-v="${v.id}"><strong>${esc(v.name)}</strong><span>${esc(v.beschreibung)}</span></button>`).join("")}</div>`,
+    eigene.length > 0
   );
-  $("#modal-body").onclick = (e) => {
-    const b = e.target.closest(".vorlage");
-    if (!b) return;
-    const nl = ausVorlage(b.dataset.v);
+  $("#modal-body").onclick = async (e) => {
+    const weg = e.target.closest("[data-evweg]");
+    if (weg) {
+      e.stopPropagation();
+      const v = eigeneVorlagen().find((x) => x.id === weg.dataset.evweg);
+      if (!v || !(await frage(`Vorlage „${v.name}“ löschen?`, "Löschen"))) return $("#btn-neu").click();
+      localStorage.setItem(KEY_VORLAGEN, JSON.stringify(lesen(KEY_VORLAGEN, []).map((x) => (x.id === v.id ? { id: v.id, geloescht: true, zeit: Date.now() } : x))));
+      abgleichBald(300);
+      return $("#btn-neu").click();
+    }
+    const ev = e.target.closest("[data-ev]");
+    const b = e.target.closest(".vorlage[data-v]");
+    if (!ev && !b) return;
+    const nl = ev ? ausEigenerVorlage(eigeneVorlagen().find((x) => x.id === ev.dataset.ev)) : ausVorlage(b.dataset.v);
     db.newsletter.push(nl);
     db.aktiv = nl.id;
     offen = new Set();
@@ -476,7 +541,7 @@ function feld(label, pfad, wert, opt = {}) {
   const typ = opt.typ || "text";
   const len = String(wert || "").length;
   const zaehler = opt.max ? `<span class="zaehler ${len > opt.max || (opt.min && len && len < opt.min) ? "zu-lang" : ""}" data-z="${pfad}" data-max="${opt.max}" data-min="${opt.min || 0}">${len} / ${opt.max}</span>` : "";
-  const ki = opt.ki ? `<button class="ki-btn" data-ki="${opt.ki}" data-pfad="${pfad}" title="KI-Hilfe">✦ ${esc(opt.kiText || "KI")}</button>` : "";
+  const ki = opt.ki ? `<button class="ki-btn" data-ki="${opt.ki}" data-pfad="${pfad}" title="KI-Hilfe">${ICON.ki}${esc(opt.kiText || "KI")}</button>` : "";
   const ctl =
     typ === "textarea"
       ? `<textarea data-p="${pfad}" rows="${opt.rows || 4}" placeholder="${esc(opt.ph || "")}">${esc(wert)}</textarea>`
@@ -488,7 +553,7 @@ function feld(label, pfad, wert, opt = {}) {
 }
 const check = (label, pfad, wert) => `<label class="check"><input type="checkbox" data-p="${pfad}" ${wert ? "checked" : ""}> ${label}</label>`;
 const umformMenu = (pfad) =>
-  `<div class="ki-leiste"><span class="muted">✦ KI:</span>${Object.entries(KI.UMFORMULIEREN)
+  `<div class="ki-leiste"><span class="ki-label">${ICON.ki}KI</span>${Object.entries(KI.UMFORMULIEREN)
     .map(([k, v]) => `<button class="chip" data-umform="${k}" data-pfad="${pfad}">${v}</button>`)
     .join("")}</div>`;
 
@@ -530,7 +595,7 @@ function bausteinBody(b, i) {
   switch (b.typ) {
     case "einleitung":
       return (
-        `<div class="ki-box"><button class="btn btn-ki" data-act="ki-stichpunkte" data-i="${i}">✦ Text aus Stichpunkten schreiben</button><span class="hilfe">Gemini schreibt Dachzeile, Überschrift und Brief im Europack-Ton.</span></div>` +
+        `<div class="ki-box"><button class="btn btn-ki" data-act="ki-stichpunkte" data-i="${i}">${ICON.ki}Text aus Stichpunkten schreiben</button><span class="hilfe">Gemini schreibt Dachzeile, Überschrift und Brief im Europack-Ton.</span></div>` +
         feld("Dachzeile (klein, rot)", P + "dachzeile", b.dachzeile, { ph: "z. B. Ostern 2027", info: "Die kleine rote Zeile über der Überschrift. 2–4 Wörter, sagt worum es geht." }) +
         `<div class="zwei">${feld("Überschrift", P + "ueberschrift", b.ueberschrift)}${feld("Emoji am Ende (optional)", P + "emoji", b.emoji, { ph: "z. B. 🎄" })}</div>` +
         check("Anrede „Liebe Kundinnen und Kunden,“", P + "anrede", b.anrede !== false) +
@@ -544,7 +609,7 @@ function bausteinBody(b, i) {
         `<div class="hilfe" style="margin-bottom:6px">Datum mit Wochentag schreiben, z. B. „Mo, 01.02.2027“ – das Studio prüft, ob er stimmt.</div>` +
         (b.zeilen || [])
           .map(
-            (z, k) => `<div class="zeile"><input data-p="${P}zeilen.${k}.datum" value="${esc(z.datum)}" placeholder="Mo, 01.02.2027"><input data-p="${P}zeilen.${k}.text" value="${esc(z.text)}" placeholder="Beschreibung"><button class="btn-text gefahr" data-act="zeile-weg" data-i="${i}" data-k="${k}" title="Zeile entfernen">✕</button></div>`
+            (z, k) => `<div class="zeile"><input data-p="${P}zeilen.${k}.datum" value="${esc(z.datum)}" placeholder="Mo, 01.02.2027"><input data-p="${P}zeilen.${k}.text" value="${esc(z.text)}" placeholder="Beschreibung"><button class="btn-text gefahr" data-act="zeile-weg" data-i="${i}" data-k="${k}" title="Zeile entfernen">${ICON.x}</button></div>`
           )
           .join("") +
         `<button class="btn btn-klein" data-act="zeile-neu" data-i="${i}">+ Zeile</button>` +
@@ -614,20 +679,20 @@ function renderEditor() {
     .map(
       (b, i) => `<div class="bs ${offen.has(b.id) ? "offen" : ""} ${b.aktiv === false ? "aus" : ""}" data-bid="${b.id}" data-i="${i}">
       <div class="bs-kopf" data-act="toggle" data-i="${i}">
-        <span class="griff" draggable="true" data-drag="${i}" title="Ziehen zum Verschieben">⋮⋮</span>
-        <span class="bs-symbol">${esc(BAUSTEINE[b.typ]?.symbol || "")}</span>
+        <span class="griff" draggable="true" data-drag="${i}" title="Ziehen zum Verschieben">${ICON.griff}</span>
+        <span class="bs-symbol">${bausteinIcon(b.typ)}</span>
         <span class="bs-name">${esc(BAUSTEINE[b.typ]?.name || b.typ)}<span class="bs-vorschau">${kurzInfo(b)}</span></span>
         <label class="schalter" title="${b.aktiv !== false ? "Wird angezeigt – klicken zum Ausblenden" : "Ausgeblendet – klicken zum Anzeigen"}" data-stop><input type="checkbox" data-p="b.${i}.aktiv" ${b.aktiv !== false ? "checked" : ""}><span></span></label>
-        <span class="pfeil">▸</span>
+        <span class="pfeil">${ICON.pfeil}</span>
       </div>
       <div class="bs-body">
         <p class="bs-was">${esc(BAUSTEINE[b.typ]?.was || "")}</p>
         ${bausteinBody(b, i)}
         <div class="bs-fuss">
-          <button class="btn-text" data-act="hoch" data-i="${i}" ${i === 0 ? "disabled" : ""}>↑ Nach oben</button>
-          <button class="btn-text" data-act="runter" data-i="${i}" ${i === n.bausteine.length - 1 ? "disabled" : ""}>↓ Nach unten</button>
-          <button class="btn-text" data-act="kopie" data-i="${i}">⧉ Duplizieren</button>
-          <button class="btn-text gefahr" data-act="weg" data-i="${i}">✕ Entfernen</button>
+          <button class="btn-text" data-act="hoch" data-i="${i}" ${i === 0 ? "disabled" : ""}>${ICON.hoch}Nach oben</button>
+          <button class="btn-text" data-act="runter" data-i="${i}" ${i === n.bausteine.length - 1 ? "disabled" : ""}>${ICON.runter}Nach unten</button>
+          <button class="btn-text" data-act="kopie" data-i="${i}">${ICON.kopie}Kopie</button>
+          <button class="btn-text gefahr" data-act="weg" data-i="${i}">${ICON.muell}Entfernen</button>
         </div>
       </div>
     </div>`
@@ -637,11 +702,15 @@ function renderEditor() {
   $("#editor").innerHTML = `
     <div class="ed-kopf">
       <input data-p="titel" value="${esc(n.titel)}" title="Name des Newsletters">
-      <button class="btn-text gross" id="btn-undo" data-act="undo" title="Rückgängig (${MAC ? "⌘" : "Strg+"}Z)">↶</button>
-      <button class="btn-text gross" id="btn-redo" data-act="redo" title="Wiederholen">↷</button>
-      <button class="btn-text" data-act="verlauf" title="Frühere Stände">Verlauf</button>
-      <button class="btn-text" data-act="nl-kopie" title="Newsletter duplizieren">⧉</button>
-      <button class="btn-text gefahr" data-act="nl-weg" title="Newsletter löschen">🗑</button>
+      <div class="werkzeuge">
+        <button class="ic-btn" id="btn-undo" data-act="undo" title="Rückgängig (${MAC ? "⌘" : "Strg+"}Z)">${ICON.undo}</button>
+        <button class="ic-btn" id="btn-redo" data-act="redo" title="Wiederholen">${ICON.redo}</button>
+        <span class="trennstrich"></span>
+        <button class="ic-btn" data-act="verlauf" title="Frühere Stände">${ICON.uhr}</button>
+        <button class="ic-btn" data-act="nl-kopie" title="Newsletter duplizieren">${ICON.kopie}</button>
+        <button class="ic-btn" data-act="vorlage" title="Als Vorlage speichern">${ICON.vorlage}</button>
+        <button class="ic-btn gefahr" data-act="nl-weg" title="Newsletter löschen">${ICON.muell}</button>
+      </div>
     </div>
     <div id="fortschritt"></div>
     ${sperrenFremd[n.id] && !trotzdem.has(n.id) ? `<div class="sperr-hinweis"><strong>${esc(sperrenFremd[n.id].wer)}</strong> hat diesen Newsletter gerade auf einem anderen Computer offen. Damit nichts überschrieben wird, ist er hier nur zum Ansehen.<div class="row-btns" style="margin-top:8px"><button class="btn btn-klein" data-act="trotzdem">Trotzdem bearbeiten</button></div></div>` : ""}
@@ -660,7 +729,7 @@ function renderEditor() {
     <div class="sektion">
       <h3>3 · Inhalt <span class="h3-tipp">Baustein anklicken zum Bearbeiten – oder direkt in der Vorschau</span></h3>
       <div id="bs-liste">${bs}</div>
-      <button class="btn btn-block btn-plus" data-act="plus">+ Baustein hinzufügen</button>
+      <button class="btn btn-block btn-plus" data-act="plus">${ICON.plus}Baustein hinzufügen</button>
     </div>`;
   undoKnoepfe();
   $("#editor").classList.toggle("gesperrt", !!sperrenFremd[n.id] && !trotzdem.has(n.id));
@@ -748,6 +817,7 @@ $("#editor").addEventListener("click", async (e) => {
     case "verlauf": return zeigeVerlauf();
     case "plus": return bausteinAuswahl();
     case "trotzdem": trotzdem.add(n.id); return renderEditor();
+    case "vorlage": return alsVorlageSpeichern();
     case "ki-stichpunkte": return kiStichpunkte(i);
     case "shop-holen": return shopHolen(el);
     case "bibliothek": return bibliothekWaehlen(el.dataset.pfad, !!el.dataset.gross);
@@ -1065,7 +1135,7 @@ function kiVorschlaege(art, pfad) {
         if (!v) return;
         setzeWert(nlId, pfad, liste[Number(v.dataset.k)]);
         $$(".vorschlag", body).forEach((x) => x.classList.toggle("gewaehlt", x === v));
-        toast("Übernommen – mit ↶ zurückholbar");
+        toast("Übernommen – mit „Rückgängig“ zurückholbar");
       };
     },
     nochmal
@@ -1091,7 +1161,7 @@ function kiUmformulieren(pfad, art) {
       body.onclick = (e) => {
         if (e.target.id === "um-ok") {
           setzeWert(nlId, pfad, neu);
-          body.innerHTML = `<p class="ki-ok">✓ Übernommen – mit ↶ zurückholbar.</p>`;
+          body.innerHTML = `<p class="ki-ok">✓ Übernommen – mit „Rückgängig“ zurückholbar.</p>`;
         }
         if (e.target.id === "um-nochmal") nochmal();
       };
@@ -1111,7 +1181,7 @@ function kiStichpunkte(i) {
   const body = kiPanel("Text aus Stichpunkten");
   body.innerHTML = `<div class="feld"><label>Worum geht es? Stichpunkte genügen.</label><textarea id="sp-text" rows="7" placeholder="z. B.&#10;Ostern 28.03.2027&#10;Bäckereien und Konditoreien&#10;bedruckte Verpackung bis 01.02. anfragen">${esc(vorbelegt)}</textarea><span class="hilfe">Nur Angaben, die stimmen – die KI erfindet keine Preise oder Fristen, sondern schreibt [bitte ergänzen].</span></div>
      <div class="feld"><label>Länge</label><select id="sp-laenge"><option value="kurz">Kurz</option><option value="mittel" selected>Mittel</option><option value="lang">Ausführlich</option></select></div>
-     <button class="btn btn-primary" id="sp-go">✦ Schreiben</button>`;
+     <button class="btn btn-primary" id="sp-go">${ICON.ki}Schreiben</button>`;
   body.onclick = null;
   $("#sp-go").onclick = () => {
     const sp = $("#sp-text").value.trim();
@@ -1136,7 +1206,7 @@ function kiStichpunkte(i) {
           offen.add(bid);
           speichern();
           alles();
-          body2.innerHTML = `<p class="ki-ok">✓ Übernommen – mit ↶ zurückholbar.</p>`;
+          body2.innerHTML = `<p class="ki-ok">✓ Übernommen – mit „Rückgängig“ zurückholbar.</p>`;
         };
       },
       () => kiStichpunkte(i)
@@ -1167,7 +1237,7 @@ function kiKorrektur() {
                 </div>`
               )
               .join("") +
-            `<p class="hilfe">Die KI kann sich irren – „Übernehmen“ lässt sich mit ↶ rückgängig machen.</p>`
+            `<p class="hilfe">Die KI kann sich irren – „Übernehmen“ lässt sich mit „Rückgängig“ zurücknehmen.</p>`
           : `<p class="ki-ok">✓ Keine Fehler gefunden.</p>`) +
         `<button class="btn" id="kk-neu" style="margin-top:8px">Nochmal prüfen</button>`;
       const uebernehmen = (k) => {
@@ -1187,7 +1257,7 @@ function kiKorrektur() {
           let z = 0;
           f.forEach((x, k) => !$(`.fund[data-k="${k}"]`, body).classList.contains("erledigt") && x.passt && uebernehmen(k) && z++);
           e.target.remove();
-          return toast(`${z} Korrekturen übernommen – mit ↶ zurückholbar`);
+          return toast(`${z} Korrekturen übernommen – mit „Rückgängig“ zurückholbar`);
         }
         const btn = e.target.closest("[data-a]");
         if (!btn) return;
@@ -1277,17 +1347,17 @@ function offeneSchritte(n) {
   const T2 = (schritt, text, ziel) => todo.push({ schritt, text, ziel });
   if (!n.versand) T2(0, "Versanddatum eintragen", "versand");
   if (!n.titel || n.titel === "Neuer Newsletter") T2(0, "Newsletter benennen (ganz oben)", "titel");
-  if (!n.betreff) T2(1, "Betreff schreiben – „✦ Vorschläge“ hilft", "betreff");
+  if (!n.betreff) T2(1, "Betreff schreiben – „Vorschläge“ hilft", "betreff");
   else if (n.betreff.length > 45) T2(1, `Betreff kürzen (${n.betreff.length} von 45 Zeichen)`, "betreff");
   const pre = (n.preheader || "").length;
-  if (!pre) T2(1, "Vorschautext schreiben – „✦ Vorschläge“ hilft", "preheader");
+  if (!pre) T2(1, "Vorschautext schreiben – „Vorschläge“ hilft", "preheader");
   else if (pre < 80 || pre > 110) T2(1, `Vorschautext auf 80–110 Zeichen bringen (jetzt ${pre})`, "preheader");
   const bs = n.bausteine || [];
   const ei = bs.findIndex((b) => b.typ === "einleitung" && b.aktiv !== false);
   if (ei < 0) T2(2, "Baustein „Überschrift + Brief“ hinzufügen", "plus");
   else {
     if (!bs[ei].ueberschrift || bs[ei].ueberschrift === "Überschrift") T2(2, "Überschrift schreiben", `b.${ei}.ueberschrift`);
-    if (!String(bs[ei].text || "").trim()) T2(2, "Brieftext schreiben – oder „✦ Text aus Stichpunkten“", `b.${ei}.text`);
+    if (!String(bs[ei].text || "").trim()) T2(2, "Brieftext schreiben – oder „Text aus Stichpunkten“", `b.${ei}.text`);
   }
   bs.forEach((b, i) => {
     if (b.aktiv === false) return;
@@ -1683,7 +1753,7 @@ function faelligHinweis() {
   bar.innerHTML = `<strong>Fällig:</strong> ${faellig
     .slice(0, 3)
     .map((f) => `${f.art} „${esc(f.p.thema.slice(0, 38))}${f.p.thema.length > 38 ? "…" : ""}“ ${f.t < 0 ? `<span class="rot">seit ${-f.t} Tag${f.t === -1 ? "" : "en"}</span>` : f.t === 0 ? `<span class="rot">heute</span>` : `bis ${datumText(f.iso)}`}`)
-    .join(" · ")}${faellig.length > 3 ? ` · +${faellig.length - 3} weitere` : ""} <button class="btn-text" id="faellig-plan">Zum Jahresplan</button><button class="btn-text" id="faellig-zu">✕</button>`;
+    .join(" · ")}${faellig.length > 3 ? ` · +${faellig.length - 3} weitere` : ""} <button class="btn-text" id="faellig-plan">Zum Jahresplan</button><button class="btn-text" id="faellig-zu" title="Ausblenden">${ICON.x}</button>`;
   bar.hidden = false;
   $("#faellig-plan").onclick = () => zeigeTab("plan");
   $("#faellig-zu").onclick = () => (bar.hidden = true);
@@ -1735,7 +1805,7 @@ function renderZusammenarbeit() {
   else $("#ordner-status").innerHTML = "";
   const s = lesen("ep_sicherung_v1", null);
   $("#sicherung-info").textContent = s ? `Letzte automatische Sicherung: ${new Date(s.zeit).toLocaleString("de-AT", { dateStyle: "medium", timeStyle: "short" })}` : "";
-  $("#wer-bin-ich").textContent = ich() ? "👤 " + ich() : "";
+  $("#wer-bin-ich").innerHTML = ich() ? ICON.person + esc(ich()) : "";
 }
 $("#profil-name").onchange = (e) => {
   const name = e.target.value.trim().slice(0, 30);
@@ -1794,18 +1864,24 @@ function renderEinstellungen() {
   $("#gem-key").value = e.schluessel || "";
   renderModellAuswahl();
   $("#gem-status").innerHTML = e.schluessel
-    ? `<span class="ck ok">✓ KI-Hilfe ist eingerichtet – ${esc(KI.aktuellesModell(e))}, ${KI.aktuellerWeg(e) === "direkt" ? "direkte Verbindung" : "über Modul"}</span>`
+    ? `<span class="ck ok">✓ KI-Hilfe ist eingerichtet – lange Texte: ${esc(KI.aktuellesModell(e, "gut"))}, kurze: ${esc(KI.aktuellesModell(e, "schnell"))}</span>`
     : `<span class="ck warn">! Noch kein Schlüssel eingetragen</span>`;
   $("#ki-schritte").classList.toggle("erledigt", !!e.schluessel);
 }
 function renderModellAuswahl() {
   const e = KI.einstellungen();
   const liste = e.modelle || [];
-  const emp = KI.empfohlen(liste);
-  $("#gem-modell").innerHTML =
-    `<option value="auto" ${!e.wahl || e.wahl === "auto" ? "selected" : ""}>Automatisch (empfohlen${emp ? ": " + esc(emp.name) : ""})</option>` +
-    liste.map((m) => `<option value="${esc(m.id)}" ${m.id === e.wahl ? "selected" : ""}>${esc(m.name)}${/preview|exp/i.test(m.id) ? " – Vorschau, oft langsam" : ""}</option>`).join("");
+  const opt = (wahl, emp) =>
+    `<option value="auto" ${!wahl || wahl === "auto" ? "selected" : ""}>Automatisch (empfohlen${emp ? ": " + esc(emp.name) : ""})</option>` +
+    liste.map((m) => `<option value="${esc(m.id)}" ${m.id === wahl ? "selected" : ""}>${esc(m.name)}${/preview|exp/i.test(m.id) ? " – Vorschau, oft langsam" : ""}</option>`).join("");
+  $("#gem-modell").innerHTML = opt(e.wahl, KI.empfohlen(liste));
+  $("#gem-modell-schnell").innerHTML = opt(e.wahlSchnell, KI.empfohlenSchnell(liste));
 }
+$("#gem-modell-schnell").onchange = (ev) => {
+  KI.speichereEinstellungen({ ...KI.einstellungen(), wahlSchnell: ev.target.value });
+  renderEinstellungen();
+  toast("Gespeichert");
+};
 $("#gem-zeigen").onclick = () => {
   const i = $("#gem-key");
   i.type = i.type === "password" ? "text" : "password";
@@ -1819,7 +1895,8 @@ $("#gem-pruefen").onclick = async () => {
     if (!modelle.length) throw new Error("Für diesen Schlüssel sind keine passenden Modelle freigeschaltet.");
     const alt = KI.einstellungen();
     const wahl = alt.wahl && modelle.some((m) => m.id === alt.wahl) ? alt.wahl : "auto";
-    KI.speichereEinstellungen({ schluessel, wahl, modelle });
+    const wahlSchnell = alt.wahlSchnell && modelle.some((m) => m.id === alt.wahlSchnell) ? alt.wahlSchnell : "auto";
+    KI.speichereEinstellungen({ ...alt, schluessel, wahl, wahlSchnell, modelle });
     renderEinstellungen();
     toast("Schlüssel gespeichert – suche jetzt die schnellste Verbindung …");
     $("#gem-test").click();
@@ -1836,16 +1913,16 @@ $("#gem-test").onclick = async () => {
   if (!kiNoetig()) return;
   const btn = $("#gem-test");
   btn.disabled = true;
-  const zeile = (x) => `<tr><td>${esc(x.modell)}</td><td>${x.weg === "direkt" ? "direkt" : "über Modul"}</td><td class="${x.ok ? "ok" : "nein"}">${x.ok ? `✓ ${x.sek.toFixed(1)} s` : `✕ ${esc(x.info)}`}</td></tr>`;
-  const tabelle = (l) => `<table class="diag"><tr><th>Modell</th><th>Weg</th><th>Ergebnis</th></tr>${l.map(zeile).join("")}</table>`;
+  const zeile = (x) => `<tr><td>${esc(x.stufe)}</td><td>${esc(x.modell)}</td><td>${x.weg === "direkt" ? "direkt" : "über Modul"}</td><td class="${x.ok ? "ok" : "nein"}">${x.ok ? `✓ ${x.sek.toFixed(1)} s` : `✕ ${esc(x.info)}`}</td></tr>`;
+  const tabelle = (l) => `<table class="diag"><tr><th>Wofür</th><th>Modell</th><th>Weg</th><th>Ergebnis</th></tr>${l.map(zeile).join("")}</table>`;
   $("#gem-status").innerHTML = laedt("Teste Modelle und Verbindungswege … (bis zu 1 Minute)");
   try {
     const { ergebnisse, beste } = await KI.diagnose((l) => ($("#gem-status").innerHTML = laedt("Teste … " + l.length + " erledigt") + tabelle(l)));
     $("#gem-status").innerHTML =
       tabelle(ergebnisse) +
       (beste
-        ? `<p class="ck ok" style="display:inline-block;margin-top:8px">✓ Eingestellt: ${esc(beste.modell)}, ${beste.weg === "direkt" ? "direkte Verbindung" : "über Modul"} (${beste.sek.toFixed(1)} s)</p>`
-        : `<p class="fehler">Keine Kombination hat funktioniert. Bitte prüfen, ob aistudio.google.com im Browser funktioniert – sonst blockiert evtl. die Firmen-Firewall Google.</p>`);
+        ? `<p class="ck ok" style="display:inline-block;margin-top:8px">✓ KI ist bereit${ergebnisse.some((x) => x.kontingent) ? " – das große Modell ist für heute aufgebraucht, bis morgen springt Flash-Lite ein" : ""}</p>`
+        : `<p class="fehler">Keine Verbindung hat funktioniert. Bitte prüfen, ob aistudio.google.com im Browser funktioniert – sonst blockiert evtl. die Firmen-Firewall Google.</p>`);
     renderModellAuswahl();
   } catch (err) {
     $("#gem-status").innerHTML = `<span class="ck err">✕ ${esc(err.message)}</span>`;
@@ -1969,7 +2046,7 @@ function alles() {
   setTimeout(() => updatePruefen(false), 2500);
 })();
 if (!inApp()) $("#bild-hinweis").hidden = false;
-$("#wer-bin-ich").textContent = ich() ? "👤 " + ich() : "";
+$("#wer-bin-ich").innerHTML = ich() ? ICON.person + esc(ich()) : "";
 alles();
 faelligHinweis();
 if (A.ordner()) setTimeout(abgleich, 800);
