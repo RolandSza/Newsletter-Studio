@@ -77,3 +77,7 @@ GitHub → Actions → „App bauen und veröffentlichen“ → Run workflow →
 ## Version 0.5.1
 - Fußzeile unter Einstellungen → Newsletter-Standards bearbeitbar (Firmenzeile, optionale Zusatzzeile, Webseite an/aus) – gilt für alle Newsletter und wird über den gemeinsamen Ordner geteilt; doppelte Zeile „seit 1999 · Lieferung …“ standardmäßig entfernt
 - Neuer Bewertungs-Kasten: goldene Sterne, „Zufrieden mit Europack?“, dunkler runder Button „Jetzt auf Google bewerten“ (auch in Outlook); pro Newsletter und als Standard ein-/ausschaltbar
+
+## Version 1.0.0 – erste fertige Version für Mac und Windows
+- Fenstergröße passt auch auf 13-Zoll-MacBooks, kompakteres Layout bei kleinen Bildschirmen
+- Bausteine ziehen funktioniert zuverlässig (Datei-Drop des Fensters abgeschaltet)

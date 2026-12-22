@@ -645,3 +645,14 @@ textarea.sicherung { width: 100%; height: 240px; font-family: ui-monospace, Menl
 .mini i.m-knopf.hell { background: #fff; width: 38%; height: 10px; }
 .mini .m-spalte .m-bild { flex: none; height: 22px; }
 .mini .m-spalte { gap: 3px; }
+
+/* Kleinere Bildschirme (z. B. MacBook 13") */
+@media (max-width: 1380px) {
+  .liste { width: 216px; }
+  .editor { width: 440px; }
+  .brand { width: auto; }
+  .top { gap: 20px; }
+}
+.vorschau-bar .row-btns { flex-wrap: nowrap; }
+.export { flex-wrap: nowrap; overflow-x: auto; }
+.export .btn { flex: none; }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Europack Newsletter Studio",
-  "version": "0.5.1",
+  "version": "1.0.0",
   "identifier": "at.europack.newsletterstudio",
   "build": {
     "frontendDist": "../src"
@@ -12,11 +12,12 @@
       {
         "label": "main",
         "title": "Europack Newsletter Studio",
-        "width": 1440,
-        "height": 900,
-        "minWidth": 1180,
-        "minHeight": 720,
-        "center": true
+        "width": 1320,
+        "height": 820,
+        "minWidth": 1120,
+        "minHeight": 680,
+        "center": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {
